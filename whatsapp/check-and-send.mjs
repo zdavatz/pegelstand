@@ -23,6 +23,7 @@ import makeWASocket, {
 import qrcode from "qrcode-terminal";
 import pino from "pino";
 import { readFileSync, writeFileSync, rmSync, existsSync } from "fs";
+import { smsConfigured, sendSms } from "./send-sms.mjs";
 import { spawnSync } from "child_process";
 import { homedir } from "os";
 import { resolve, dirname } from "path";
@@ -103,9 +104,9 @@ function signalCli() {
 }
 let signalSynced = false;
 function trySignal(result, c, text) {
-  if (process.env.WA_NO_SIGNAL === "1" || !existsSync(SIGNAL_ACCOUNT_FILE)) return;
+  if (process.env.WA_NO_SIGNAL === "1" || !existsSync(SIGNAL_ACCOUNT_FILE)) return false;
   const account = readFileSync(SIGNAL_ACCOUNT_FILE, "utf8").trim();
-  if (!account) return;
+  if (!account) return false;
   // Signal expects a linked device to fetch its incoming messages regularly
   // (signal-cli warns after ~2 weeks, the link can go stale) — sync once per
   // run before the first send.
@@ -120,10 +121,30 @@ function trySignal(result, c, text) {
   if (r.status === 0) {
     result.signal = true;
     console.log(`    → sent via Signal instead`);
+    return true;
   } else {
     const msg = (r.stderr || r.error?.message || "").trim().split("\n").pop();
     result.signalError = msg;
     console.log(`    → Signal fallback failed: ${msg}`);
+    return false;
+  }
+}
+
+// SMS fallback (aspsms.com, `send-sms.mjs`) when neither WhatsApp nor Signal
+// reached the number. Text only (no image). Active only if
+// ~/.config/pegelstand/aspsms.txt exists; WA_NO_SMS=1 disables it.
+// result.sms = true on success, result.smsError on failure.
+async function trySms(result, c, text) {
+  if (!smsConfigured()) return false;
+  try {
+    await sendSms(c.number, text);
+    result.sms = true;
+    console.log(`    → sent via SMS instead`);
+    return true;
+  } catch (e) {
+    result.smsError = e.message;
+    console.log(`    → SMS fallback failed: ${e.message}`);
+    return false;
   }
 }
 
@@ -251,7 +272,8 @@ async function connect() {
                 }
               } else {
                 console.log(`  ✗ ${c.number} (${c.firstName || ""}) — not on WhatsApp`);
-                if (welcome) trySignal(result, c, personalize(welcome, c));
+                if (welcome && !trySignal(result, c, personalize(welcome, c)))
+                  await trySms(result, c, personalize(welcome, c));
               }
             } catch (err) {
               result.error = err.message;
