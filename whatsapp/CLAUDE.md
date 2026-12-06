@@ -21,7 +21,8 @@ Note: the `welcome` flow also spans `src/` Rust (`main.rs`, `gmail.rs`, `onedriv
 - `send-group-invite.mjs` — send a group **invite link** to one or more numbers. Fetches `sock.groupInviteCode(groupJid)` → `https://chat.whatsapp.com/<code>` and DMs it with a short note. Use when a direct add is blocked (403). Usage: `node send-group-invite.mjs <groupJid> <number> [<number>...]`.
 - Session auth stored in `whatsapp/auth/` (excluded from git)
 - First run requires QR code scan (WhatsApp → Linked Devices)
-- Uses `fetchLatestBaileysVersion()` + `makeCacheableSignalKeyStore()` for stable connection
+- Uses `fetchLatestWaWebVersion()` + `makeCacheableSignalKeyStore()` for stable connection. **Not** `fetchLatestBaileysVersion()` (switched 06.12.2026): that one reads the version from the Baileys GitHub repo, which started returning 404 — it then silently falls back to the WA-Web version bundled in `7.0.0-rc13` (2.3000.1035194821), which WhatsApp rejects with close code **405 "Connection Failure"** right after `connecting`. Symptom: scripts print nothing / `Error: Connection closed`, no QR; the session in `auth/` is still valid, **no re-login needed**. `fetchLatestWaWebVersion()` scrapes the current version from web.whatsapp.com instead. If 405 reappears, check this first before touching the session.
+- **Signal fallback reports `Failed to send message`** when the number is on neither WhatsApp nor Signal — check with `signal-cli -a <acc> getUserStatus <nr>` (`false` = not registered); then the e-mail welcome is the only channel.
 - Rust binary calls Node.js script as subprocess via `std::process::Command`; `find_node()` searches nvm, Homebrew, and system paths
 
 ## Pump Tsüri Welcome (`sync-contacts` / `welcome` alias)

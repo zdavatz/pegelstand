@@ -3,7 +3,7 @@
 // watch the delivery receipt (server-ack vs delivery-ack vs read) for ~50s.
 // Usage: node diag-delivery.mjs <number> <first> <date> <imagePath>
 import makeWASocket, {
-  useMultiFileAuthState, makeCacheableSignalKeyStore, fetchLatestBaileysVersion,
+  useMultiFileAuthState, makeCacheableSignalKeyStore, fetchLatestWaWebVersion,
 } from "@whiskeysockets/baileys";
 import pino from "pino";
 import { readFileSync } from "fs";
@@ -19,7 +19,7 @@ const jidGuess = number.replace(/^\+/, "") + "@s.whatsapp.net";
 const STATUS = { 0: "ERROR", 1: "PENDING", 2: "SERVER_ACK", 3: "DELIVERY_ACK", 4: "READ", 5: "PLAYED" };
 
 const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
-const { version } = await fetchLatestBaileysVersion();
+const { version } = await fetchLatestWaWebVersion();
 const sock = makeWASocket({
   auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, logger) },
   version, logger, browser: ["Pegelstand", "CLI", "1.0"],

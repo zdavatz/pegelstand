@@ -279,6 +279,8 @@ Beim ersten `login` wird ein QR-Code im Terminal angezeigt — mit WhatsApp scan
 
 `node whatsapp/login-qr.mjs [--force]` ist eine Login-Variante, die den QR-Code zusätzlich als PNG (`/tmp/wa-login-qr.png`) rendert und in einem Fenster (`feh`, Fallback `xdg-open`) öffnet — praktisch, wenn der ASCII-QR im Terminal schwer scannbar ist. `--force` löscht die alte Session zuerst.
 
+**Verbindungsfehler 405 ("Connection Failure") / Skripte geben nichts aus:** Die Skripte holen die aktuelle WhatsApp-Web-Version mit `fetchLatestWaWebVersion()` (seit 06.12.2026). Das frühere `fetchLatestBaileysVersion()` liefert 404 und fällt auf eine veraltete, eingebaute Version zurück, die WhatsApp mit 405 ablehnt. Die Session in `whatsapp/auth/` bleibt dabei gültig — kein neuer Login nötig.
+
 `send-doc.mjs` akzeptiert sowohl Group-JIDs (`...@g.us`) als auch reine Telefonnummern (`41787496544` → automatisch zu `41787496544@s.whatsapp.net`). Bilder werden als `image:` gesendet, alles andere als `document:`. Längeres 5-Min-Verbindungs-Timeout und 10-Sek-Exit-Delay nach dem Send, damit der asynchrone `creds.json`-Write fertig ist.
 
 ### Pump Tsüri — Willkommens-Nachrichten an neue Pumper

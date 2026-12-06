@@ -6,7 +6,7 @@
 import makeWASocket, {
   useMultiFileAuthState,
   makeCacheableSignalKeyStore,
-  fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
 } from "@whiskeysockets/baileys";
 import pino from "pino";
 import { resolve, dirname } from "path";
@@ -27,7 +27,7 @@ const jids = rawNumbers.map((n) =>
 );
 
 const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
-const { version } = await fetchLatestBaileysVersion();
+const { version } = await fetchLatestWaWebVersion();
 
 const sock = makeWASocket({
   auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, logger) },
