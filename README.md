@@ -363,11 +363,13 @@ Das Power-Pumper-Formular hat kein Lektionsdatum. Deshalb verschiebt `welcome pp
 
 Weil sich dadurch Zeilennummern verschieben, prüft `--regen-docs` vor dem Neuerzeugen eines Mützen-Dokuments, ob der Name in der gespeicherten Zeile noch passt, und überspringt die Person sonst mit einem Hinweis. Für bereits archivierte Power Pumper steht die Adresse im Tab „Versendet".
 
-#### Kalendereintrag pro Neu-Anmeldung (Google Calendar)
+#### Kalendereintrag pro Anmeldung (Google Calendar)
 
 `welcome` (Pumper) und `welcome in` (Indoor) legen für **jeden frisch begrüssten Schüler** automatisch einen Termin in Zenos Google-Kalender an (`src/calendar.rs`): Titel `Pumpfoil – Vorname Nachname · +41…` bzw. `Indoor Pumpen – Vorname Nachname · +41…`, Kurstag aus der Datum-Spalte (H), Uhrzeit fix pro Variante (Pumper 07:00–08:00 am Zürichsee, Indoor 12:15–13:15 SSA Riedtli), Zeitzone Europe/Zurich. Name und Telefonnummer stehen zusätzlich in der Beschreibung; es werden **keine Teilnehmer eingeladen** — der Schüler bekommt keine Kalender-Mail.
 
 Der Eintrag ist **idempotent**: jedes Event trägt `extendedProperties.private.pegelstand_phone`; vor dem Anlegen wird der Kurstag darauf abgefragt, ein bereits vorhandener Termin wird übersprungen (`übersprungen (schon vorhanden)`). Ein aus der DB gelöschter und erneut begrüsster Kontakt erzeugt so keinen Doppel-Termin. Varianten ohne festen Kurstag (`schnupper`, `pp`, `build`, `hitachi`) legen bewusst nichts an.
+
+**Wiederbucher:** Meldet sich jemand, der schon begrüsst wurde, für ein weiteres Datum an, gibt es keine neue Begrüssung, aber bei jedem Lauf einen Termin für jedes kommende Datum im Formular-Tab — auch wenn sonst „Nichts zu tun" ist (`Kalender (Wiederbucher): 1 Termin(e) eingetragen.`). Bestehende Termine (gleiche Nummer, gleicher Tag) werden still übersprungen.
 
 Auth läuft über dieselbe Service-Account wie Sheets (`whatsapp/google-sa.json`, Scope `calendar.events`) — **kein** MCP, **kein** Browser-OAuth. Einmalige Einrichtung: (1) Google Calendar API im Projekt `pegelstand` aktivieren, (2) den Zielkalender (`zdavatz@gmail.com`) für `pegelstand@pegelstand.iam.gserviceaccount.com` mit **„Änderungen an Terminen vornehmen"** freigeben (nur „Termindetails ansehen" reicht nicht → `403 writer access`). Schlägt Token oder Insert fehl, wird das gemeldet — der E-Mail-Versand ist davon unberührt.
 

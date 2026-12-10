@@ -7,7 +7,8 @@
 //!
 //! Every event we create carries `extendedProperties.private.pegelstand_phone`
 //! so re-runs (e.g. a contact deleted from the DB and greeted again) stay
-//! idempotent via `event_exists`.
+//! idempotent via `event_exists` (one event per phone and day), so a repeat
+//! booker gets a new event for each new lesson date but never a duplicate.
 
 use reqwest::Client;
 use serde_json::Value;
@@ -60,6 +61,81 @@ pub async fn insert_event(
         return Err(format!("Calendar insert fehlgeschlagen ({}): {}", status, t).into());
     }
     Ok(())
+}
+
+/// One lesson to put on the calendar.
+pub struct LessonTarget {
+    pub first: String,
+    pub last: String,
+    /// E.164 number, or the synthetic `email:` jid for e-mail-only contacts.
+    pub phone: String,
+    pub day: chrono::NaiveDate,
+}
+
+/// (start, end, location, label) for variants with a fixed lesson slot,
+/// local time Europe/Zurich. Variants without a fixed date return None.
+pub fn lesson_spec(variant: &str) -> Option<(&'static str, &'static str, &'static str, &'static str)> {
+    match variant {
+        "pumper" => Some(("07:00", "08:00", "Zürichsee, Pump Tiefenbrunnen, Zürich", "Pumpfoil")),
+        "indoor" => Some(("12:15", "13:15", "SSA Riedtli, Riedtlistrasse 41, 8006 Zürich", "Indoor Pumpen")),
+        _ => None,
+    }
+}
+
+pub const CAL_ID: &str = "zdavatz@gmail.com";
+
+/// Insert one event per target unless one tagged with the same phone already
+/// exists on that day. Prints one line per created event; returns
+/// (created, skipped).
+pub async fn create_lesson_events(
+    client: &Client,
+    token: &str,
+    variant: &str,
+    targets: &[LessonTarget],
+) -> (usize, usize) {
+    let Some((cstart, cend, clocation, clabel)) = lesson_spec(variant) else { return (0, 0) };
+    let mut made = 0usize;
+    let mut skipped = 0usize;
+    for t in targets {
+        let day = t.day.format("%Y-%m-%d").to_string();
+        match event_exists(client, token, CAL_ID, &day, &t.phone).await {
+            Ok(true) => { skipped += 1; continue; }
+            Ok(false) => {}
+            Err(e) => eprintln!("    ! Dedup-Check für {} {} fehlgeschlagen: {} — trage trotzdem ein.",
+                                t.first, t.last, e),
+        }
+        let name = format!("{} {}", t.first, t.last);
+        let name = name.trim();
+        // Nummer nur im Titel, wenn es eine echte ist.
+        let summary = if t.phone.starts_with('+') {
+            format!("{} – {} · {}", clabel, name, t.phone)
+        } else {
+            format!("{} – {}", clabel, name)
+        };
+        let body = serde_json::json!({
+            "summary": summary,
+            "location": clocation,
+            "description": format!(
+                "{}\nTel: {}\nKurs: {}\n(automatisch aus pegelstand welcome {})",
+                name, t.phone, clabel, variant),
+            "start": {"dateTime": format!("{}T{}:00", day, cstart), "timeZone": "Europe/Zurich"},
+            "end":   {"dateTime": format!("{}T{}:00", day, cend),   "timeZone": "Europe/Zurich"},
+            "reminders": {"useDefault": true},
+            "extendedProperties": {"private": {
+                "pegelstand": "welcome",
+                "pegelstand_variant": variant,
+                "pegelstand_phone": t.phone,
+            }},
+        });
+        match insert_event(client, token, CAL_ID, &body).await {
+            Ok(()) => {
+                println!("    ✓ {} {} — {} {}", t.first, t.last, day, cstart);
+                made += 1;
+            }
+            Err(e) => eprintln!("    ✗ {} {}: {}", t.first, t.last, e),
+        }
+    }
+    (made, skipped)
 }
 
 /// Calendar IDs are e-mail addresses — escape the reserved characters that

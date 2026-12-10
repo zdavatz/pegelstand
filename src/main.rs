@@ -4737,6 +4737,7 @@ data.forEach(d => {{
 
             struct Pending { number: String, jid: String, first: String, last: String, date: String, email: String, row_index: i64, email_only: bool }
             let mut pending: Vec<Pending> = Vec::new();
+            let mut repeat_lessons: Vec<calendar::LessonTarget> = Vec::new();
             let mut skipped_invalid = 0usize;
 
             // Sheets API: row 0 is the header, data starts at index 1.
@@ -4763,7 +4764,26 @@ data.forEach(d => {{
                         (String::new(), format!("email:{}", email.to_lowercase()), true)
                     }
                 };
-                if greeted_for_row(&jid, row) { continue; }
+                if greeted_for_row(&jid, row) {
+                    // Wiederbucher: schon begrüsst, aber neues Lektionsdatum →
+                    // nur ein Kalendertermin, keine erneute Begrüssung.
+                    if let Some(day) = dc.and_then(|d| row.get(d))
+                        .and_then(|s| chrono::NaiveDate::parse_from_str(s.trim(), "%d.%m.%Y").ok())
+                    {
+                        let phone = if number.is_empty() { jid.clone() } else { number.clone() };
+                        if day >= chrono::Local::now().date_naive()
+                            && !repeat_lessons.iter().any(|t| t.phone == phone && t.day == day)
+                        {
+                            repeat_lessons.push(calendar::LessonTarget {
+                                first: row.get(fc).map(|s| s.trim().to_string()).unwrap_or_default(),
+                                last:  row.get(lc).map(|s| s.trim().to_string()).unwrap_or_default(),
+                                phone,
+                                day,
+                            });
+                        }
+                    }
+                    continue;
+                }
                 if pending.iter().any(|p| p.jid == jid) { continue; }
                 // Erst NACH dem Bekannt-Abgleich melden: der Nummerncheck
                 // 'handelt' nur bei wirklich neuen Anmeldungen — bereits
@@ -4791,6 +4811,27 @@ data.forEach(d => {{
             }
             if skipped_invalid > 0 {
                 println!("  Ungültig (ohne E-Mail): {}", skipped_invalid);
+            }
+            // -------- Kalender (Wiederbucher) --------
+            // Bekannte Nummern mit kommendem Lektionsdatum im Formular-Tab
+            // bekommen ihren Termin auch ohne neue Begrüssung — und auch
+            // wenn sonst "Nichts zu tun" ist. Bereits vorhandene Termine
+            // (gleiche Nummer, gleicher Tag) werden still übersprungen.
+            if !dry_run && !is_special && !repeat_lessons.is_empty()
+                && calendar::lesson_spec(preset.name).is_some()
+            {
+                match google_sheets::fetch_access_token(
+                    &client, &key, "https://www.googleapis.com/auth/calendar.events",
+                ).await {
+                    Ok(cal_token) => {
+                        let (made, _) = calendar::create_lesson_events(
+                            &client, &cal_token, preset.name, &repeat_lessons).await;
+                        if made > 0 {
+                            println!("  Kalender (Wiederbucher): {} Termin(e) eingetragen.", made);
+                        }
+                    }
+                    Err(e) => eprintln!("  Kalender-Token fehlgeschlagen: {} — Wiederbucher-Termine nicht eingetragen.", e),
+                }
             }
             if pending.is_empty() {
                 println!("  Nichts zu tun.");
@@ -5090,17 +5131,10 @@ data.forEach(d => {{
             // Varianten mit fixem Kurstag + Uhrzeit (pumper, indoor) bekommen
             // pro neu begrüsstem Schüler einen Eintrag auf Zenos Kalender:
             // Titel "Kurs – Vorname Nachname · Tel", Ort, Kurstag aus Spalte H.
-            // Idempotent über extendedProperties.private.pegelstand_phone, damit
-            // ein erneut begrüsster Kontakt (DB-Zeile gelöscht + Re-Run) keinen
-            // Doppel-Termin erzeugt. Schnupper/PP/Events haben kein festes
-            // Datum und werden bewusst ausgelassen.
-            let cal_spec: Option<(&str, &str, &str, &str)> = match preset.name {
-                // (Start, Ende, Ort, Kurs-Label) — lokale Zeit Europe/Zurich
-                "pumper" => Some(("07:00", "08:00", "Zürichsee, Pump Tiefenbrunnen, Zürich", "Pumpfoil")),
-                "indoor" => Some(("12:15", "13:15", "SSA Riedtli, Riedtlistrasse 41, 8006 Zürich", "Indoor Pumpen")),
-                _ => None,
-            };
-            if let Some((cstart, cend, clocation, clabel)) = cal_spec {
+            // Idempotent pro Nummer UND Tag (calendar::event_exists). Bereits
+            // bekannte Wiederbucher hat der Block "Kalender (Wiederbucher)"
+            // oben schon erledigt. Schnupper/PP/Events haben kein festes Datum.
+            if calendar::lesson_spec(preset.name).is_some() {
                 // Frisch begrüsste: per WhatsApp gesendet ∪ per E-Mail gemailt,
                 // dedupliziert per row_index (wie beim OneDrive-Pfad unten).
                 let mut greeted: Vec<&Pending> = results.iter()
@@ -5113,66 +5147,28 @@ data.forEach(d => {{
                     }
                 }
                 // Nur Schüler mit parsebarem Kurstag (dd.mm.yyyy).
-                let cal_targets: Vec<(&Pending, chrono::NaiveDate)> = greeted.iter()
+                let cal_targets: Vec<calendar::LessonTarget> = greeted.iter()
                     .filter_map(|p| {
-                        chrono::NaiveDate::parse_from_str(p.date.trim(), "%d.%m.%Y")
-                            .ok()
-                            .map(|d| (*p, d))
+                        chrono::NaiveDate::parse_from_str(p.date.trim(), "%d.%m.%Y").ok().map(|d| calendar::LessonTarget {
+                            first: p.first.clone(),
+                            last: p.last.clone(),
+                            // E-Mail-only-Kontakte haben keine Nummer — der
+                            // synthetische JID dient dann als Dedup-Tag.
+                            phone: if p.number.is_empty() { p.jid.clone() } else { p.number.clone() },
+                            day: d,
+                        })
                     })
                     .collect();
                 if !cal_targets.is_empty() {
-                    const CAL_ID: &str = "zdavatz@gmail.com";
                     println!();
                     println!("  Kalender: {} Lektions-Termin(e) eintragen ({})...",
-                             cal_targets.len(), CAL_ID);
+                             cal_targets.len(), calendar::CAL_ID);
                     match google_sheets::fetch_access_token(
                         &client, &key, "https://www.googleapis.com/auth/calendar.events",
                     ).await {
                         Ok(cal_token) => {
-                            let mut made = 0usize;
-                            let mut skipped = 0usize;
-                            for (p, d) in &cal_targets {
-                                let day = d.format("%Y-%m-%d").to_string();
-                                // E-Mail-only-Kontakte haben keine Nummer — der
-                                // synthetische JID dient dann als Dedup-Tag.
-                                let phone = if p.number.is_empty() { p.jid.clone() } else { p.number.clone() };
-                                match calendar::event_exists(&client, &cal_token, CAL_ID, &day, &phone).await {
-                                    Ok(true) => { skipped += 1; continue; }
-                                    Ok(false) => {}
-                                    Err(e) => eprintln!("    ! Dedup-Check für {} {} fehlgeschlagen: {} — trage trotzdem ein.",
-                                                        p.first, p.last, e),
-                                }
-                                let name = format!("{} {}", p.first, p.last);
-                                let name = name.trim();
-                                // Nummer nur im Titel, wenn es eine echte ist.
-                                let summary = if phone.starts_with('+') {
-                                    format!("{} – {} · {}", clabel, name, phone)
-                                } else {
-                                    format!("{} – {}", clabel, name)
-                                };
-                                let body = serde_json::json!({
-                                    "summary": summary,
-                                    "location": clocation,
-                                    "description": format!(
-                                        "{}\nTel: {}\nKurs: {}\n(automatisch aus pegelstand welcome {})",
-                                        name, phone, clabel, preset.name),
-                                    "start": {"dateTime": format!("{}T{}:00", day, cstart), "timeZone": "Europe/Zurich"},
-                                    "end":   {"dateTime": format!("{}T{}:00", day, cend),   "timeZone": "Europe/Zurich"},
-                                    "reminders": {"useDefault": true},
-                                    "extendedProperties": {"private": {
-                                        "pegelstand": "welcome",
-                                        "pegelstand_variant": preset.name,
-                                        "pegelstand_phone": phone,
-                                    }},
-                                });
-                                match calendar::insert_event(&client, &cal_token, CAL_ID, &body).await {
-                                    Ok(()) => {
-                                        println!("    ✓ {} {} — {} {}", p.first, p.last, day, cstart);
-                                        made += 1;
-                                    }
-                                    Err(e) => eprintln!("    ✗ {} {}: {}", p.first, p.last, e),
-                                }
-                            }
+                            let (made, skipped) = calendar::create_lesson_events(
+                                &client, &cal_token, preset.name, &cal_targets).await;
                             if skipped > 0 {
                                 println!("  Kalender: {} eingetragen, {} übersprungen (schon vorhanden).", made, skipped);
                             } else {
