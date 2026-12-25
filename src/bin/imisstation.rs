@@ -31,6 +31,24 @@ const INK: Color = Color::Rgb(0x1a, 0x1a, 0x1a);
 const ACCENT: Color = Color::Rgb(0x0d, 0x47, 0x6b);
 const GOLD: Color = Color::Rgb(0x9a, 0x7b, 0x2e);
 const GREY: Color = Color::Rgb(0x55, 0x55, 0x55);
+const LINKCOL: Color = Color::Rgb(0x12, 0x5a, 0x9c);
+/// Reservierte Schriftgrösse für Link-Zeilen (sonst nirgends verwendet) — `add_links()`
+/// findet die Zeilen daran im fertigen PDF und legt /Link-Annotationen darüber.
+const LINK_FONT_SIZE: u8 = 9;
+const A4_LANDSCAPE_W_PT: f64 = 841.89;
+
+/// Links einer Station: SLF-Stationsbeschrieb (PDF), Lage auf map.geo.admin.ch.
+fn station_links(st: &Station) -> Vec<(String, String)> {
+    let (e, n) = wgs84_to_lv95(st.lat, st.lon);
+    vec![
+        (format!("→ SLF-Stationsbeschrieb {} (PDF)", st.code), format!("https://stationdocu.slf.ch/pdf/IMIS_{}_DE.pdf", st.code)),
+        (
+            format!("→ {} auf map.geo.admin.ch", st.code),
+            format!("https://map.geo.admin.ch/?lang=de&E={e:.0}&N={n:.0}&zoom=8&crosshair=marker"),
+        ),
+        (format!("→ Messwerte {} letzte 24 h (JSON, SLF-API)", st.code), format!("{API}/station/{}/measurements", st.code)),
+    ]
+}
 
 struct Station {
     code: String,
@@ -353,12 +371,19 @@ fn summary(rows: &[serde_json::Value]) -> (String, Vec<(String, String)>) {
             .map(|t| t.with_timezone(&chrono::Local).format("%d.%m.%Y %H:%M").to_string())
             .unwrap_or_default()
     };
+    let when_short = |r: &serde_json::Value| {
+        r["measure_date"]
+            .as_str()
+            .and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok())
+            .map(|t| t.with_timezone(&chrono::Local).format("%d.%m. %H:%M").to_string())
+            .unwrap_or_default()
+    };
     let mut out = Vec::new();
     let Some(last) = rows.last() else { return (String::new(), out) };
     let hs: Vec<(f64, &serde_json::Value)> = rows.iter().filter_map(|r| f(r, "HS").map(|v| (v, r))).collect();
     if let (Some(&(h1, r1)), Some(&(hn, _))) = (hs.first(), hs.last()) {
         out.push(("Schneehöhe".into(), format!("{hn:.0} cm")));
-        out.push(("Änderung 24 h".into(), format!("{:+.0} cm (seit {})", hn - h1, when(r1))));
+        out.push(("Änderung 24 h".into(), format!("{:+.0} cm (seit {})", hn - h1, when_short(r1))));
         let min = hs.iter().map(|x| x.0).fold(f64::INFINITY, f64::min);
         let max = hs.iter().map(|x| x.0).fold(f64::NEG_INFINITY, f64::max);
         out.push(("Min / Max 24 h".into(), format!("{min:.0} / {max:.0} cm")));
@@ -456,7 +481,7 @@ fn build_pdf(
     line(
         &mut doc,
         &format!("WGS84 {:.5}° N, {:.5}° E · LV95 {:.0} / {:.0}", st.lat, st.lon, e, n),
-        Style::new().with_color(GREY).with_font_size(9),
+        Style::new().with_color(GREY).with_font_size(8),
         Alignment::Center,
     );
     doc.push(Break::new(0.5));
@@ -479,7 +504,11 @@ fn build_pdf(
         p
     };
     let pairs = |col: &mut LinearLayout, values: &[(String, String)]| {
-        for pair in values.chunks(2) {
+        // Lange Werte (Nachtwind) stehen allein auf ihrer Zeile, die übrigen paarweise.
+        let (long, short): (Vec<_>, Vec<_>) = values.iter().cloned().partition(|(k, _)| k.starts_with("Wind Nacht"));
+        let rows: Vec<Vec<(String, String)>> =
+            short.chunks(2).map(|c| c.to_vec()).chain(long.into_iter().map(|x| vec![x])).collect();
+        for pair in &rows {
             let mut p = Paragraph::default();
             for (i, (k, v)) in pair.iter().enumerate() {
                 if i > 0 {
@@ -491,37 +520,136 @@ fn build_pdf(
             col.push(p);
         }
     };
+    // Link-Zeilen: (Anzeigetext, URL) in Render-Reihenfolge (linke Spalte, rechte Spalte, Fusszeile).
+    let mut links: Vec<(String, String)> = Vec::new();
+    let linklines = |col: &mut LinearLayout, items: Vec<(String, String)>, links: &mut Vec<(String, String)>| {
+        col.push(Break::new(0.15));
+        for (disp, url) in items {
+            col.push(para(disp.clone(), Style::new().with_color(LINKCOL).with_font_size(LINK_FONT_SIZE)));
+            links.push((disp, url));
+        }
+    };
     let mut left = LinearLayout::vertical();
-    left.push(para(format!("{} {} · Stand {measured_at}", st.code, st.label), Style::new().with_color(Color::Rgb(0xd7, 0x19, 0x1c)).with_font_size(12).bold()));
+    // Gleicher Messzeitpunkt bei allen Stationen → "Stand …" nur einmal als Überschrift.
+    let same_time = neighbours.iter().all(|(_, at, _)| at == measured_at);
+    let stand = |at: &str| if same_time { String::new() } else { format!(" · Stand {at}") };
+    if same_time && !measured_at.is_empty() {
+        doc.push(para(format!("Messwerte · Stand {measured_at}"), Style::new().with_color(ACCENT).with_font_size(13).bold()));
+        doc.push(Break::new(0.2));
+    }
+    left.push(para(format!("{} {} · {:.0} m ü.M.{}", st.code, st.label, st.elevation, stand(measured_at)), Style::new().with_color(Color::Rgb(0xd7, 0x19, 0x1c)).with_font_size(12).bold()));
     left.push(Break::new(0.2));
     pairs(&mut left, values);
+    linklines(&mut left, station_links(st), &mut links);
     let mut right = LinearLayout::vertical();
     for (i, (nb, at, vals)) in neighbours.iter().enumerate() {
         if i > 0 {
             right.push(Break::new(0.4));
         }
         right.push(para(
-            format!("{} {} · {:.0} m ü.M. · {} · Stand {at}", nb.code, nb.label, nb.elevation, nb.kind),
+            format!("{} {} · {:.0} m ü.M. · {}{}", nb.code, nb.label, nb.elevation, nb.kind, stand(at)),
             Style::new().with_color(Color::Rgb(0x1f, 0x5f, 0xbf)).with_font_size(12).bold(),
         ));
         right.push(Break::new(0.2));
         pairs(&mut right, vals);
+        linklines(&mut right, station_links(nb), &mut links);
     }
     let mut table = TableLayout::new(vec![1, 1]);
     table.row().element(left).element(right).push().map_err(|e| anyhow!("Tabelle: {e}"))?;
     doc.push(table);
-    doc.push(Break::new(0.5));
+    doc.push(Break::new(0.3));
     line(
         &mut doc,
-        "Roter Punkt = Hauptstation, blaue Punkte = weitere IMIS-Stationen im Ausschnitt, pink = Skilifte, grüne Pfeile = mittlerer Wind der letzten Nacht (22–06 Uhr, Pfeil zeigt mit dem Wind). Karte: © swisstopo (Landeskarte, Höhenkurven), \
-Lifte: © OpenStreetMap-Mitwirkende. Messdaten: WSL-Institut für Schnee- und Lawinenforschung SLF, IMIS-Messnetz (measurement-api.slf.ch).",
+        "Rot = Hauptstation, blau = Nachbarstation, pink = Skilifte, grün = mittlerer Wind letzte Nacht 22–06 Uhr (Pfeil zeigt mit dem Wind). \
+Karte © swisstopo, Lifte © OpenStreetMap-Mitwirkende, Messdaten © WSL-Institut für Schnee- und Lawinenforschung SLF (IMIS).",
         Style::new().with_color(GREY).with_font_size(8).italic(),
         Alignment::Left,
     );
 
     std::fs::create_dir_all(out.parent().unwrap_or(Path::new(".")))?;
     doc.render_to_file(out).map_err(|e| anyhow!("render {}: {e}", out.display()))?;
+    let n = add_links(out, &links)?;
+    println!("  Links: {n}");
     Ok(())
+}
+
+/// Legt über jede Link-Zeile (erkannt an LINK_FONT_SIZE) eine /Link-URI-Annotation.
+/// Zeilen werden in Content-Stream-Reihenfolge den `links` zugeordnet; das Rechteck
+/// beginnt am Zeilenursprung (Spalten!) und ist so breit wie der Anzeigetext.
+fn add_links(pdf_path: &Path, links: &[(String, String)]) -> Result<usize> {
+    use lopdf::{Dictionary, Document, Object, StringFormat};
+    let mut doc = Document::load(pdf_path)?;
+    let num = |o: &Object| -> Option<f64> {
+        match o {
+            Object::Real(r) => Some(*r as f64),
+            Object::Integer(i) => Some(*i as f64),
+            _ => None,
+        }
+    };
+    let mut hits: Vec<(lopdf::ObjectId, f64, f64)> = Vec::new();
+    for (_pno, page_id) in doc.get_pages() {
+        let content = doc.get_and_decode_page_content(page_id)?;
+        let (mut pos, mut size, mut last) = ((0.0f64, 0.0f64), 0.0f64, None::<(f64, f64)>);
+        for op in &content.operations {
+            match op.operator.as_str() {
+                "Td" | "TD" if op.operands.len() >= 2 => {
+                    if let (Some(x), Some(y)) = (num(&op.operands[0]), num(&op.operands[1])) {
+                        pos = (x, y);
+                    }
+                }
+                "Tm" if op.operands.len() >= 6 => {
+                    if let (Some(x), Some(y)) = (num(&op.operands[4]), num(&op.operands[5])) {
+                        pos = (x, y);
+                    }
+                }
+                "Tf" if op.operands.len() >= 2 => {
+                    if let Some(s) = num(&op.operands[1]) {
+                        size = s;
+                    }
+                }
+                "Tj" | "TJ" => {
+                    if (size - LINK_FONT_SIZE as f64).abs() < 0.01 && last != Some(pos) {
+                        hits.push((page_id, pos.0, pos.1));
+                        last = Some(pos);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    if hits.len() != links.len() {
+        eprintln!("  Warnung: {} Link-Zeilen erkannt, aber {} Links erfasst.", hits.len(), links.len());
+    }
+    let mut added = 0;
+    for ((page_id, x, y), (disp, url)) in hits.iter().zip(links) {
+        let w = (disp.chars().count() as f64 * LINK_FONT_SIZE as f64 * 0.56).min(A4_LANDSCAPE_W_PT - x - 20.0);
+        let mut action = Dictionary::new();
+        action.set("S", Object::Name(b"URI".to_vec()));
+        action.set("URI", Object::String(url.as_bytes().to_vec(), StringFormat::Literal));
+        let mut annot = Dictionary::new();
+        annot.set("Type", Object::Name(b"Annot".to_vec()));
+        annot.set("Subtype", Object::Name(b"Link".to_vec()));
+        annot.set(
+            "Rect",
+            Object::Array(vec![
+                Object::Real((*x - 1.0) as f32),
+                Object::Real((*y - 2.0) as f32),
+                Object::Real((*x + w) as f32),
+                Object::Real((*y + LINK_FONT_SIZE as f64 + 1.0) as f32),
+            ]),
+        );
+        annot.set("Border", Object::Array(vec![0.into(), 0.into(), 0.into()]));
+        annot.set("A", Object::Dictionary(action));
+        let id = doc.add_object(annot);
+        let page = doc.get_object_mut(*page_id)?.as_dict_mut()?;
+        match page.get_mut(b"Annots") {
+            Ok(Object::Array(arr)) => arr.push(Object::Reference(id)),
+            _ => page.set("Annots", Object::Array(vec![Object::Reference(id)])),
+        }
+        added += 1;
+    }
+    doc.save(pdf_path)?;
+    Ok(added)
 }
 
 // ---- main -----------------------------------------------------------------
@@ -614,7 +742,7 @@ fn main() -> Result<()> {
     let span_y = lonlat_to_px(lon0, lat0, zoom).1 - lonlat_to_px(lon0, lat1, zoom).1;
     let span_x = lonlat_to_px(lon1, lat0, zoom).0 - lonlat_to_px(lon0, lat0, zoom).0;
     let map_h = (span_y + 110.0).max(424.0).round();
-    let map_w = (map_h * 2.95).max(span_x + 300.0).round();
+    let map_w = (map_h * 3.2).max(span_x + 300.0).round();
     let caption = match ski_area(&st.code) {
         Some(area) if !lifts.is_empty() => format!("Ofenpass – Buffalora / Val Müstair · {area} (pink)"),
         _ => format!("{} {} – {}", st.code, st.label, region(&st.code)),

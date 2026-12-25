@@ -216,7 +216,7 @@ pegelstand muestair --alle           # zusätzlich alle 30-Minuten-Werte
 pegelstand muestair --station OFE1   # andere IMIS-Station (OFE1 Piz Dora misst nur Wind)
 ```
 
-Als PDF (A4 quer) mit einer Lagekarte (swisstopo-Landeskarte mit Höhenkurven, inkl. Nachbarstation OFE1 Piz Dora den Liften des Skigebiets Minschuns in Pink, aus OpenStreetMap, und grünen Pfeilen für den mittleren Wind der letzten Nacht, 22–06 Uhr) und den aktuellen Messwerten:
+Als PDF (A4 quer) mit einer Lagekarte (swisstopo-Landeskarte mit Höhenkurven, inkl. Nachbarstation OFE1 Piz Dora den Liften des Skigebiets Minschuns in Pink, aus OpenStreetMap, grünen Pfeilen für den mittleren Wind der letzten Nacht, 22–06 Uhr, und anklickbaren Links pro Station: SLF-Stationsbeschrieb, map.geo.admin.ch, Messwerte-JSON) und den aktuellen Messwerten:
 
 ```bash
 cargo run --release --bin imisstation           # → schnee/IMIS_OFE2_Murtaroel.pdf
