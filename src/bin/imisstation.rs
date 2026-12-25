@@ -1,11 +1,12 @@
 // IMIS-Station — PDF-Steckbrief einer SLF-Messstation mit Lagekarte.
 //
 // Holt Stammdaten + die Messwerte der letzten 24 h aus der öffentlichen
-// SLF-Measurement-API und zeichnet die Station auf zwei Ausschnitte der
-// swisstopo-Landeskarte (mit Höhenkurven): Detail (Zoom 15) und Übersicht
-// (Zoom 13, mit allen IMIS-Stationen im Ausschnitt — im Val Müstair also auch
-// OFE1 Piz Dora). Kacheln aus dem öffentlichen geo.admin.ch-WMTS (Web
-// Mercator), eine Zoomstufe feiner geholt als dargestellt → scharf bei 2×.
+// SLF-Measurement-API und zeichnet alles auf EINE swisstopo-Landeskarte (mit
+// Höhenkurven, Zoom 13, A4 quer): Hauptstation, alle IMIS-Stationen im Umkreis
+// von 6 km (am Ofenpass also auch OFE1 Piz Dora) und — wo ein Skigebiet bekannt
+// ist (`ski_area`) — die Skilifte aus OpenStreetMap (Overpass) in Pink, am
+// Ofenpass das Skigebiet Minschuns. Kacheln aus dem öffentlichen
+// geo.admin.ch-WMTS (Web Mercator), eine Zoomstufe feiner geholt → scharf bei 2×.
 //
 //   cargo run --release --bin imisstation              # OFE2 Murtaröl, Val Müstair
 //   cargo run --release --bin imisstation -- OFE1      # andere IMIS-Station als Hauptstation
@@ -16,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, Result};
 use base64::Engine;
-use genpdf::elements::{Break, Image, Paragraph};
+use genpdf::elements::{Break, Image, LinearLayout, Paragraph, TableLayout};
 use genpdf::style::{Color, Style};
 use genpdf::Alignment;
 
@@ -25,8 +26,6 @@ const OUT_DIR: &str = "schnee";
 const API: &str = "https://measurement-api.slf.ch/public/api/imis";
 const TILE: f64 = 256.0;
 // Kartenausschnitt in Kartenpixeln (gerendert 2×) → im PDF 170 × 80 mm.
-const MAP_W: f64 = 900.0;
-const MAP_H: f64 = 424.0;
 
 const INK: Color = Color::Rgb(0x1a, 0x1a, 0x1a);
 const ACCENT: Color = Color::Rgb(0x0d, 0x47, 0x6b);
@@ -93,16 +92,100 @@ async fn fetch_tile(client: &reqwest::Client, z: u32, x: i64, y: i64) -> Option<
 /// Kartenausschnitt um die Station: Landeskarte-Kacheln + Marker + Massstab.
 /// Gibt RGB-Pixel (2× gerendert) zurück.
 /// `marks[0]` ist die Hauptstation (rot), weitere Stationen blau.
+/// Skilift aus OpenStreetMap (`aerialway=*`), Punkte als (lat, lon).
+struct Lift {
+    name: String,
+    pts: Vec<(f64, f64)>,
+}
+
+impl Lift {
+    fn length_m(&self) -> f64 {
+        self.pts
+            .windows(2)
+            .map(|w| {
+                let dy = (w[1].0 - w[0].0) * 111_320.0;
+                let dx = (w[1].1 - w[0].1) * 111_320.0 * w[0].0.to_radians().cos();
+                (dx * dx + dy * dy).sqrt()
+            })
+            .sum()
+    }
+}
+
+/// Alle Lifte im Umkreis `radius_m` um (lat, lon) via Overpass. Fehler → leer (Karte ohne Lifte).
+async fn fetch_lifts(client: &reqwest::Client, lat: f64, lon: f64, radius_m: f64) -> Vec<Lift> {
+    let q = format!(
+        "[out:json][timeout:50];way[\"aerialway\"~\"^(t-bar|j-bar|platter|rope_tow|drag_lift|chair_lift|gondola|cable_car|mixed_lift|magic_carpet)$\"](around:{radius_m:.0},{lat},{lon});out geom tags;"
+    );
+    // Overpass ist oft überlastet → zwei Server, je zwei Versuche.
+    let mut last_err = String::new();
+    let mut found: Option<serde_json::Value> = None;
+    'outer: for url in ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"] {
+        for _ in 0..2 {
+            let r = async {
+                client
+                    .post(url)
+                    .form(&[("data", q.as_str())])
+                    .timeout(std::time::Duration::from_secs(60))
+                    .send()
+                    .await?
+                    .error_for_status()?
+                    .json::<serde_json::Value>()
+                    .await
+            }
+            .await;
+            match r {
+                Ok(v) if v["elements"].is_array() => {
+                    found = Some(v);
+                    break 'outer;
+                }
+                Ok(_) => last_err = format!("{url}: keine elements"),
+                Err(e) => last_err = format!("{url}: {e}"),
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        }
+    }
+    let Some(v) = found else {
+        eprintln!("  Warnung: Lifte (Overpass) nicht geladen: {last_err}");
+        return Vec::new();
+    };
+    v["elements"]
+        .as_array()
+        .map(|els| {
+            els.iter()
+                .filter_map(|e| {
+                    let pts: Vec<(f64, f64)> = e["geometry"]
+                        .as_array()?
+                        .iter()
+                        .filter_map(|g| Some((g["lat"].as_f64()?, g["lon"].as_f64()?)))
+                        .collect();
+                    (pts.len() >= 2).then(|| Lift { name: e["tags"]["name"].as_str().unwrap_or("").to_string(), pts })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Ortsangabe zum Skigebiet in der Übersichtskarte (nur wo bekannt).
+fn ski_area(code: &str) -> Option<&'static str> {
+    match code {
+        "OFE1" | "OFE2" => Some("Skigebiet Minschuns"),
+        _ => None,
+    }
+}
+
 async fn render_map(
     client: &reqwest::Client,
     center: (f64, f64),
     marks: &[&Station],
+    lifts: &[Lift],
     zoom: u32,
+    map_w: f64,
+    map_h: f64,
     caption: &str,
 ) -> Result<(Vec<u8>, u32, u32)> {
     let (sx, sy) = lonlat_to_px(center.1, center.0, zoom);
-    let cx0 = sx - MAP_W / 2.0;
-    let cy0 = sy - MAP_H / 2.0;
+    let cx0 = sx - map_w / 2.0;
+    let cy0 = sy - map_h / 2.0;
     // Kacheln eine Stufe feiner (halbe Grösse) → beim 2×-Rendern scharf.
     let tz = zoom + 1;
     let n = 2i64.pow(tz);
@@ -110,11 +193,11 @@ async fn render_map(
     let engine = base64::engine::general_purpose::STANDARD;
 
     let mut s = format!(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{MAP_W}\" height=\"{MAP_H}\" viewBox=\"0 0 {MAP_W} {MAP_H}\">\n\
-         <rect width=\"{MAP_W}\" height=\"{MAP_H}\" fill=\"#eeeeee\"/>\n"
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{map_w}\" height=\"{map_h}\" viewBox=\"0 0 {map_w} {map_h}\">\n\
+         <rect width=\"{map_w}\" height=\"{map_h}\" fill=\"#eeeeee\"/>\n"
     );
-    for tx in (cx0 / half).floor() as i64..=((cx0 + MAP_W) / half).floor() as i64 {
-        for ty in (cy0 / half).floor() as i64..=((cy0 + MAP_H) / half).floor() as i64 {
+    for tx in (cx0 / half).floor() as i64..=((cx0 + map_w) / half).floor() as i64 {
+        for ty in (cy0 / half).floor() as i64..=((cy0 + map_h) / half).floor() as i64 {
             if tx < 0 || ty < 0 || tx >= n || ty >= n {
                 continue;
             }
@@ -129,11 +212,44 @@ async fn render_map(
         }
     }
 
+    // Lifte in Pink: weisse Kontur + pinke Linie, Stationen als Punkte; lange Lifte beschriftet.
+    const PINK: &str = "#e6007e";
+    for l in lifts {
+        let pts: Vec<(f64, f64)> = l
+            .pts
+            .iter()
+            .map(|&(la, lo)| {
+                let (px, py) = lonlat_to_px(lo, la, zoom);
+                (px - cx0, py - cy0)
+            })
+            .collect();
+        let d = pts.iter().map(|(x, y)| format!("{x:.1},{y:.1}")).collect::<Vec<_>>().join(" ");
+        s.push_str(&format!(
+            "<polyline points=\"{d}\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n\
+             <polyline points=\"{d}\" fill=\"none\" stroke=\"{PINK}\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n"
+        ));
+        for &(x, y) in [pts[0], pts[pts.len() - 1]].iter() {
+            s.push_str(&format!("<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"4\" fill=\"{PINK}\" stroke=\"#ffffff\" stroke-width=\"1.5\"/>\n"));
+        }
+        if !l.name.is_empty() && l.length_m() >= 500.0 {
+            // Beschriftung an der Bergstation (oberes Ende = kleineres y).
+            let (x, y) = if pts[0].1 < pts[pts.len() - 1].1 { pts[0] } else { pts[pts.len() - 1] };
+            s.push_str(&format!(
+                "<g font-family=\"DejaVu Sans, sans-serif\" font-weight=\"bold\" font-size=\"13\">\n\
+                 <text x=\"{tx:.1}\" y=\"{ty:.1}\" stroke=\"#ffffff\" stroke-width=\"4\" stroke-linejoin=\"round\" fill=\"#ffffff\">{n}</text>\n\
+                 <text x=\"{tx:.1}\" y=\"{ty:.1}\" fill=\"{PINK}\">{n}</text>\n</g>\n",
+                tx = x + 9.0,
+                ty = y + 4.0,
+                n = l.name.replace('&', "&amp;").replace('<', "&lt;"),
+            ));
+        }
+    }
+
     // Stationen: Punkt mit weissem Rand + Beschriftung (Haupt rot, andere blau).
     for (i, st) in marks.iter().enumerate() {
         let (px, py) = lonlat_to_px(st.lon, st.lat, zoom);
         let (mx, my) = (px - cx0, py - cy0);
-        if mx < 0.0 || my < 0.0 || mx > MAP_W || my > MAP_H {
+        if mx < 0.0 || my < 0.0 || mx > map_w || my > map_h {
             continue;
         }
         let col = if i == 0 { "#d7191c" } else { "#1f5fbf" };
@@ -151,7 +267,7 @@ async fn render_map(
 
     // Massstab unten links: runde Länge ~1/4 der Kartenbreite.
     let mpp = meters_per_px(center.0, zoom);
-    let target = MAP_W / 4.0 * mpp;
+    let target = map_w / 4.0 * mpp;
     let nice = [50.0, 100.0, 200.0, 250.0, 500.0, 1000.0, 2000.0, 2500.0, 5000.0, 10000.0, 20000.0]
         .into_iter()
         .rev()
@@ -159,7 +275,7 @@ async fn render_map(
         .unwrap_or(50.0);
     let bar = nice / mpp;
     let label = if nice >= 1000.0 { format!("{} km", nice / 1000.0) } else { format!("{nice} m") };
-    let (bx, by) = (16.0, MAP_H - 18.0);
+    let (bx, by) = (16.0, map_h - 18.0);
     s.push_str(&format!(
         "<rect x=\"{x0}\" y=\"{y0}\" width=\"{w}\" height=\"30\" fill=\"#ffffff\" opacity=\"0.85\" rx=\"3\"/>\n\
          <rect x=\"{bx}\" y=\"{by}\" width=\"{bar:.1}\" height=\"6\" fill=\"#1a1a1a\"/>\n\
@@ -180,7 +296,7 @@ async fn render_map(
     s.push_str("</svg>\n");
 
     let scale = 2.0f32;
-    let (ow, oh) = ((MAP_W * 2.0) as u32, (MAP_H * 2.0) as u32);
+    let (ow, oh) = ((map_w * 2.0) as u32, (map_h * 2.0).round() as u32);
     let mut opt = resvg::usvg::Options::default();
     opt.fontdb_mut().load_system_fonts();
     let tree = resvg::usvg::Tree::from_data(s.as_bytes(), &opt).map_err(|e| anyhow!("SVG parse: {e}"))?;
@@ -250,6 +366,7 @@ fn build_pdf(
         bold_italic: load("DejaVuSans-BoldOblique.ttf")?,
     };
     let mut doc = genpdf::Document::new(family);
+    doc.set_paper_size(genpdf::Size::new(297, 210)); // A4 quer
     doc.set_title(format!("IMIS-Station {} {}", st.code, st.label));
     doc.set_minimal_conformance();
     let mut deco = genpdf::SimplePageDecorator::new();
@@ -282,7 +399,7 @@ fn build_pdf(
     doc.push(Break::new(0.5));
 
     for (path, w, _h) in maps {
-        let dpi = *w as f64 * 25.4 / 170.0;
+        let dpi = *w as f64 * 25.4 / 265.0;
         doc.push(
             Image::from_path(path)
                 .map_err(|e| anyhow!("Kartenbild laden: {e}"))?
@@ -292,15 +409,13 @@ fn build_pdf(
         doc.push(Break::new(0.35));
     }
 
-    line(
-        &mut doc,
-        &format!("Messwerte · Stand {measured_at}"),
-        Style::new().with_color(ACCENT).with_font_size(13).bold(),
-        Alignment::Left,
-    );
-    doc.push(Break::new(0.2));
-    // Zwei Werte pro Zeile, damit alles auf eine Seite passt.
-    let pairs = |doc: &mut genpdf::Document, values: &[(String, String)]| {
+    // Werte zweispaltig: links Hauptstation, rechts Nachbarstation(en) — so passt alles auf eine Querseite.
+    let para = |text: String, style: Style| {
+        let mut p = Paragraph::default();
+        p.push_styled(text, style);
+        p
+    };
+    let pairs = |col: &mut LinearLayout, values: &[(String, String)]| {
         for pair in values.chunks(2) {
             let mut p = Paragraph::default();
             for (i, (k, v)) in pair.iter().enumerate() {
@@ -310,32 +425,33 @@ fn build_pdf(
                 p.push_styled(format!("{k}: "), Style::new().with_color(GREY).with_font_size(10));
                 p.push_styled(v.clone(), Style::new().with_color(INK).with_font_size(10).bold());
             }
-            doc.push(p);
+            col.push(p);
         }
     };
-    pairs(&mut doc, values);
-    for (nb, at, vals) in neighbours {
-        doc.push(Break::new(0.4));
-        let (e, n) = wgs84_to_lv95(nb.lat, nb.lon);
-        line(
-            &mut doc,
-            &format!("{} {} ({}) · {:.0} m ü.M. · {} · Stand {at}", nb.code, nb.label, region(&nb.code), nb.elevation, nb.kind),
+    let mut left = LinearLayout::vertical();
+    left.push(para(format!("{} {} · Stand {measured_at}", st.code, st.label), Style::new().with_color(Color::Rgb(0xd7, 0x19, 0x1c)).with_font_size(12).bold()));
+    left.push(Break::new(0.2));
+    pairs(&mut left, values);
+    let mut right = LinearLayout::vertical();
+    for (i, (nb, at, vals)) in neighbours.iter().enumerate() {
+        if i > 0 {
+            right.push(Break::new(0.4));
+        }
+        right.push(para(
+            format!("{} {} · {:.0} m ü.M. · {} · Stand {at}", nb.code, nb.label, nb.elevation, nb.kind),
             Style::new().with_color(Color::Rgb(0x1f, 0x5f, 0xbf)).with_font_size(12).bold(),
-            Alignment::Left,
-        );
-        line(
-            &mut doc,
-            &format!("WGS84 {:.5}° N, {:.5}° E · LV95 {:.0} / {:.0}", nb.lat, nb.lon, e, n),
-            Style::new().with_color(GREY).with_font_size(9),
-            Alignment::Left,
-        );
-        pairs(&mut doc, vals);
+        ));
+        right.push(Break::new(0.2));
+        pairs(&mut right, vals);
     }
+    let mut table = TableLayout::new(vec![1, 1]);
+    table.row().element(left).element(right).push().map_err(|e| anyhow!("Tabelle: {e}"))?;
+    doc.push(table);
     doc.push(Break::new(0.5));
     line(
         &mut doc,
-        "Roter Punkt = Hauptstation, blaue Punkte = weitere IMIS-Stationen im Ausschnitt. Karte: © swisstopo (Landeskarte, Höhenkurven). \
-Messdaten: WSL-Institut für Schnee- und Lawinenforschung SLF, IMIS-Messnetz (measurement-api.slf.ch).",
+        "Roter Punkt = Hauptstation, blaue Punkte = weitere IMIS-Stationen im Ausschnitt, pink = Skilifte. Karte: © swisstopo (Landeskarte, Höhenkurven), \
+Lifte: © OpenStreetMap-Mitwirkende. Messdaten: WSL-Institut für Schnee- und Lawinenforschung SLF, IMIS-Messnetz (measurement-api.slf.ch).",
         Style::new().with_color(GREY).with_font_size(8).italic(),
         Alignment::Left,
     );
@@ -407,27 +523,36 @@ fn main() -> Result<()> {
         neighbours.push((*nb, at, vals));
     }
 
-    // Übersicht zentriert auf den Schwerpunkt aller Stationen.
     let mut marks: Vec<&Station> = vec![st];
     marks.extend(near.iter().copied());
-    let mid = (
-        marks.iter().map(|s| s.lat).sum::<f64>() / marks.len() as f64,
-        marks.iter().map(|s| s.lon).sum::<f64>() / marks.len() as f64,
-    );
+    // Skilifte im Umkreis von 8 km (OpenStreetMap), nur wo ein Skigebiet bekannt ist.
+    let lifts = if ski_area(&st.code).is_some() { rt.block_on(fetch_lifts(&client, st.lat, st.lon, 8_000.0)) } else { Vec::new() };
+    if !lifts.is_empty() {
+        println!("  Lifte: {}", lifts.iter().map(|l| if l.name.is_empty() { "?" } else { l.name.as_str() }).collect::<Vec<_>>().join(", "));
+    }
+    // Eine Karte (Zoom 13) für alles: zentriert auf die Bounding-Box aller Stationen + Lifte,
+    // Höhe passend zur Box, Breite im Querformat-Verhältnis der Seite.
+    let all_pts: Vec<(f64, f64)> =
+        marks.iter().map(|s| (s.lat, s.lon)).chain(lifts.iter().flat_map(|l| l.pts.iter().copied())).collect();
+    let (lat0, lat1) = all_pts.iter().fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.0), b.max(p.0)));
+    let (lon0, lon1) = all_pts.iter().fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.1), b.max(p.1)));
+    let mid = ((lat0 + lat1) / 2.0, (lon0 + lon1) / 2.0);
+    let zoom = 13u32;
+    let span_y = lonlat_to_px(lon0, lat0, zoom).1 - lonlat_to_px(lon0, lat1, zoom).1;
+    let span_x = lonlat_to_px(lon1, lat0, zoom).0 - lonlat_to_px(lon0, lat0, zoom).0;
+    let map_h = (span_y + 110.0).max(424.0).round();
+    let map_w = (map_h * 2.6).max(span_x + 300.0).round();
+    let caption = match ski_area(&st.code) {
+        Some(area) if !lifts.is_empty() => format!("Ofenpass – Buffalora / Val Müstair · {area} (pink)"),
+        _ => format!("{} {} – {}", st.code, st.label, region(&st.code)),
+    };
 
     std::fs::create_dir_all(OUT_DIR)?;
-    let mut maps = Vec::new();
-    for (zoom, center, caption, name) in [
-        (15u32, (st.lat, st.lon), "Detail", "detail"),
-        (13u32, mid, "Übersicht Ofenpass – Buffalora / Val Müstair", "uebersicht"),
-    ] {
-        let caption = if name == "detail" { format!("Detail {} {}", st.code, st.label) } else { caption.to_string() };
-        let (rgba, w, h) = rt.block_on(render_map(&client, center, &marks, zoom, &caption))?;
-        let path = PathBuf::from(OUT_DIR).join(format!("{}_{name}.png", code.to_lowercase()));
-        save_rgb(rgba, w, h, &path)?;
-        println!("  Karte: {} ({}×{} px)", path.display(), w, h);
-        maps.push((path, w, h));
-    }
+    let (rgba, w, h) = rt.block_on(render_map(&client, mid, &marks, &lifts, zoom, map_w, map_h, &caption))?;
+    let path = PathBuf::from(OUT_DIR).join(format!("{}_karte.png", code.to_lowercase()));
+    save_rgb(rgba, w, h, &path)?;
+    println!("  Karte: {} ({}×{} px)", path.display(), w, h);
+    let maps = vec![(path, w, h)];
 
     let ascii = |s: &str| s.replace('ö', "oe").replace('ü', "ue").replace('ä', "ae").replace(' ', "_");
     let out_path = PathBuf::from(out.unwrap_or_else(|| format!("{OUT_DIR}/IMIS_{}_{}.pdf", code, ascii(&st.label))));
