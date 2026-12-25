@@ -178,6 +178,7 @@ async fn render_map(
     center: (f64, f64),
     marks: &[&Station],
     lifts: &[Lift],
+    winds: &[(f64, f64, NightWind)],
     zoom: u32,
     map_w: f64,
     map_h: f64,
@@ -243,6 +244,34 @@ async fn render_map(
                 n = l.name.replace('&', "&amp;").replace('<', "&lt;"),
             ));
         }
+    }
+
+    // Nachtwind als grüner Pfeil: kommt aus der Windrichtung und zeigt auf die Station.
+    const GREEN: &str = "#1a9b3c";
+    for (la, lo, w) in winds {
+        let (px, py) = lonlat_to_px(*lo, *la, zoom);
+        let (mx, my) = (px - cx0, py - cy0);
+        // Einheitsvektor "woher" (Bildschirm: x nach rechts, y nach unten).
+        let (ux, uy) = (w.dir.to_radians().sin(), -w.dir.to_radians().cos());
+        let (tx, ty) = (mx + ux * 110.0, my + uy * 110.0); // Schwanz (luvseitig)
+        let (hx, hy) = (mx + ux * 20.0, my + uy * 20.0); // Spitze vor der Station
+        let (bx, by) = (hx + ux * 22.0, hy + uy * 22.0); // Basis der Pfeilspitze
+        let (nx, ny) = (-uy * 12.0, ux * 12.0);
+        let head = format!("{hx:.1},{hy:.1} {:.1},{:.1} {:.1},{:.1}", bx + nx, by + ny, bx - nx, by - ny);
+        s.push_str(&format!(
+            "<line x1=\"{tx:.1}\" y1=\"{ty:.1}\" x2=\"{bx:.1}\" y2=\"{by:.1}\" stroke=\"#ffffff\" stroke-width=\"10\" stroke-linecap=\"round\"/>\n\
+             <polygon points=\"{head}\" fill=\"#ffffff\" stroke=\"#ffffff\" stroke-width=\"5\" stroke-linejoin=\"round\"/>\n\
+             <line x1=\"{tx:.1}\" y1=\"{ty:.1}\" x2=\"{bx:.1}\" y2=\"{by:.1}\" stroke=\"{GREEN}\" stroke-width=\"6\" stroke-linecap=\"round\"/>\n\
+             <polygon points=\"{head}\" fill=\"{GREEN}\"/>\n"
+        ));
+        let lbl = format!("Nacht: {:.0}° {} · Ø {:.0} km/h", w.dir, compass(w.dir), w.mean_kmh);
+        let anchor = if ux < -0.3 { "end" } else if ux > 0.3 { "start" } else { "middle" };
+        let (lx, ly) = (tx + ux * 8.0, ty + uy * 8.0 + if uy > 0.0 { 14.0 } else { -4.0 });
+        s.push_str(&format!(
+            "<g font-family=\"DejaVu Sans, sans-serif\" font-weight=\"bold\" font-size=\"13\" text-anchor=\"{anchor}\">\n\
+             <text x=\"{lx:.1}\" y=\"{ly:.1}\" stroke=\"#ffffff\" stroke-width=\"4\" stroke-linejoin=\"round\" fill=\"#ffffff\">{lbl}</text>\n\
+             <text x=\"{lx:.1}\" y=\"{ly:.1}\" fill=\"{GREEN}\">{lbl}</text>\n</g>\n"
+        ));
     }
 
     // Stationen: Punkt mit weissem Rand + Beschriftung (Haupt rot, andere blau).
@@ -341,6 +370,40 @@ fn summary(rows: &[serde_json::Value]) -> (String, Vec<(String, String)>) {
     if let Some(v) = f(last, "VW_30MIN_MAX") { out.push(("Böen".into(), format!("{:.0} km/h", v * 3.6))); }
     if let Some(v) = f(last, "DW_30MIN_MEAN") { out.push(("Windrichtung".into(), format!("{v:.0}°"))); }
     (when(last), out)
+}
+
+/// Nachtwind 22–06 Uhr (Lokalzeit) aus den 24-h-Werten: vektoriell gemittelte Richtung
+/// (woher, °), mittlere und maximale Geschwindigkeit (km/h).
+struct NightWind {
+    dir: f64,
+    mean_kmh: f64,
+    max_kmh: f64,
+}
+
+fn night_wind(rows: &[serde_json::Value]) -> Option<NightWind> {
+    use chrono::Timelike;
+    let (mut u, mut v, mut sum, mut n, mut max) = (0.0, 0.0, 0.0, 0usize, 0.0f64);
+    for r in rows {
+        let Some(t) = r["measure_date"].as_str().and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok()) else { continue };
+        let h = t.with_timezone(&chrono::Local).hour();
+        if !(h >= 22 || h < 6) {
+            continue;
+        }
+        let (Some(d), Some(w)) = (r["DW_30MIN_MEAN"].as_f64(), r["VW_30MIN_MEAN"].as_f64()) else { continue };
+        u += w * d.to_radians().sin();
+        v += w * d.to_radians().cos();
+        sum += w;
+        n += 1;
+        if let Some(g) = r["VW_30MIN_MAX"].as_f64() {
+            max = max.max(g);
+        }
+    }
+    (n > 0).then(|| NightWind { dir: u.atan2(v).to_degrees().rem_euclid(360.0), mean_kmh: sum / n as f64 * 3.6, max_kmh: max * 3.6 })
+}
+
+fn compass(deg: f64) -> &'static str {
+    const N: [&str; 16] = ["N", "NNO", "NO", "ONO", "O", "OSO", "SO", "SSO", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+    N[((deg / 22.5).round() as usize) % 16]
 }
 
 // ---- PDF ------------------------------------------------------------------
@@ -450,7 +513,7 @@ fn build_pdf(
     doc.push(Break::new(0.5));
     line(
         &mut doc,
-        "Roter Punkt = Hauptstation, blaue Punkte = weitere IMIS-Stationen im Ausschnitt, pink = Skilifte. Karte: © swisstopo (Landeskarte, Höhenkurven), \
+        "Roter Punkt = Hauptstation, blaue Punkte = weitere IMIS-Stationen im Ausschnitt, pink = Skilifte, grüne Pfeile = mittlerer Wind der letzten Nacht (22–06 Uhr, Pfeil zeigt mit dem Wind). Karte: © swisstopo (Landeskarte, Höhenkurven), \
 Lifte: © OpenStreetMap-Mitwirkende. Messdaten: WSL-Institut für Schnee- und Lawinenforschung SLF, IMIS-Messnetz (measurement-api.slf.ch).",
         Style::new().with_color(GREY).with_font_size(8).italic(),
         Alignment::Left,
@@ -512,13 +575,23 @@ fn main() -> Result<()> {
     let rows: Vec<serde_json::Value> = rt.block_on(async {
         client.get(format!("{API}/station/{code}/measurements")).send().await?.error_for_status()?.json().await
     })?;
-    let (measured_at, values) = summary(&rows);
+    let (measured_at, mut values) = summary(&rows);
+    let nw_text = |w: &NightWind| format!("{:.0}° ({}) · Ø {:.0} km/h · Böen bis {:.0} km/h", w.dir, compass(w.dir), w.mean_kmh, w.max_kmh);
+    let mut winds: Vec<(f64, f64, NightWind)> = Vec::new();
+    if let Some(w) = night_wind(&rows) {
+        values.push(("Wind Nacht 22–06 Uhr".into(), nw_text(&w)));
+        winds.push((st.lat, st.lon, w));
+    }
     let mut neighbours = Vec::new();
     for nb in &near {
         let r: Vec<serde_json::Value> = rt.block_on(async {
             client.get(format!("{API}/station/{}/measurements", nb.code)).send().await?.error_for_status()?.json().await
         })?;
-        let (at, vals) = summary(&r);
+        let (at, mut vals) = summary(&r);
+        if let Some(w) = night_wind(&r) {
+            vals.push(("Wind Nacht 22–06 Uhr".into(), nw_text(&w)));
+            winds.push((nb.lat, nb.lon, w));
+        }
         println!("  Nachbarstation: {} {}", nb.code, nb.label);
         neighbours.push((*nb, at, vals));
     }
@@ -541,14 +614,14 @@ fn main() -> Result<()> {
     let span_y = lonlat_to_px(lon0, lat0, zoom).1 - lonlat_to_px(lon0, lat1, zoom).1;
     let span_x = lonlat_to_px(lon1, lat0, zoom).0 - lonlat_to_px(lon0, lat0, zoom).0;
     let map_h = (span_y + 110.0).max(424.0).round();
-    let map_w = (map_h * 2.6).max(span_x + 300.0).round();
+    let map_w = (map_h * 2.95).max(span_x + 300.0).round();
     let caption = match ski_area(&st.code) {
         Some(area) if !lifts.is_empty() => format!("Ofenpass – Buffalora / Val Müstair · {area} (pink)"),
         _ => format!("{} {} – {}", st.code, st.label, region(&st.code)),
     };
 
     std::fs::create_dir_all(OUT_DIR)?;
-    let (rgba, w, h) = rt.block_on(render_map(&client, mid, &marks, &lifts, zoom, map_w, map_h, &caption))?;
+    let (rgba, w, h) = rt.block_on(render_map(&client, mid, &marks, &lifts, &winds, zoom, map_w, map_h, &caption))?;
     let path = PathBuf::from(OUT_DIR).join(format!("{}_karte.png", code.to_lowercase()));
     save_rgb(rgba, w, h, &path)?;
     println!("  Karte: {} ({}×{} px)", path.display(), w, h);
