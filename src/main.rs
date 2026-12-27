@@ -1,3 +1,4 @@
+mod book_import;
 mod calendar;
 mod docx_label;
 mod gmail;
@@ -4184,6 +4185,10 @@ data.forEach(d => {{
                 _ => preset.welcome.to_string(),
             };
             let welcome    = welcome.clone().unwrap_or(preset_welcome);
+            // Lektionen/Workshops sind auf pump.zuerich/book buchbar: wer noch
+            // übers alte Formular kommt, bekommt den Hinweis.
+            const BOOK_HINT: &str = "\n\nBitte buche deine nächsten Lektionen direkt auf https://pump.zuerich/book/ – dort siehst du die freien Plätze und bekommst die Rechnung gleich mit.";
+            let book_hint_preset = matches!(preset.name, "pumper" | "indoor" | "workshop");
             let db_file    = db.clone().unwrap_or_else(|| preset.db_file.to_string());
             let mobile_col = mobile_col.clone().unwrap_or_else(|| preset.mobile_col.to_string());
             let first_col  = first_col.clone().unwrap_or_else(|| preset.first_col.to_string());
@@ -4231,6 +4236,16 @@ data.forEach(d => {{
             ).await?;
 
             let sheet_title = google_sheets::resolve_sheet_title(&client, &token, &sheet_id, gid).await?;
+            // Buchungen von pump.zuerich/book als neue Zeilen übernehmen (indoor,
+            // pumper = See, workshop), dann laufen sie durch denselben Ablauf
+            // wie Formularanmeldungen. Ohne ~/.config/pegelstand/ptbook-token.txt: nichts.
+            if !dry_run && !is_special {
+                match book_import::import(&client, &token, &sheet_id, &sheet_title, preset.name, Some("2027-01-09")).await {
+                    Ok(0) => {}
+                    Ok(n) => println!("  pump.zuerich/book: {} Buchung(en) übernommen.", n),
+                    Err(e) => eprintln!("  pump.zuerich/book: Import fehlgeschlagen: {}", e),
+                }
+            }
             println!("  Tab: '{}' — lade Werte...", sheet_title);
             let range = format!("{}!A:Z", sheet_title);
             let mut rows = google_sheets::fetch_values(&client, &token, &sheet_id, &range).await?;
@@ -4735,7 +4750,7 @@ data.forEach(d => {{
                 }
             }
 
-            struct Pending { number: String, jid: String, first: String, last: String, date: String, email: String, row_index: i64, email_only: bool }
+            struct Pending { number: String, jid: String, first: String, last: String, date: String, email: String, row_index: i64, email_only: bool, from_book: bool }
             let mut pending: Vec<Pending> = Vec::new();
             let mut repeat_lessons: Vec<calendar::LessonTarget> = Vec::new();
             let mut skipped_invalid = 0usize;
@@ -4800,6 +4815,7 @@ data.forEach(d => {{
                     email,
                     row_index: (i + 1) as i64,
                     email_only,
+                    from_book: row.iter().any(|c| c.contains(book_import::MARKER)),
                 });
             }
 
@@ -4907,7 +4923,11 @@ data.forEach(d => {{
                     first_name: &p.first, last_name: &p.last,
                     date: &p.date,
                 }).collect(),
-                welcome: Some(welcome.clone()),
+                // Hinweis auf pump.zuerich/book nur, wenn keine /book-Buchung im
+                // Lauf ist (eine Vorlage für alle Empfänger).
+                welcome: Some(if book_hint_preset && !pending.iter().any(|p| p.from_book) {
+                    format!("{}{}", welcome, BOOK_HINT)
+                } else { welcome.clone() }),
                 image_path: image_path.clone(),
                 group_jid: preset.group_jid.map(|s| s.to_string()),
             };
@@ -4999,8 +5019,22 @@ data.forEach(d => {{
             // E-Mail-Adresse werden angeschrieben — unabhängig davon, ob sie
             // auf WhatsApp registriert sind. "Registriert" heisst nämlich nicht
             // "erreichbar": WhatsApp verwirft Erst-Nachrichten stillschweigend.
+            // Buchungen von pump.zuerich/book haben die Buchungsmail (mit Karte,
+            // Gruppenchat, QR-Rechnung) schon von WordPress bekommen → keine
+            // zweite Begrüssungsmail; nur als begrüsst markieren (WhatsApp und
+            // Kalender laufen normal).
+            if !dry_run {
+                let mut n_book = 0usize;
+                for p in pending.iter().filter(|p| p.from_book) {
+                    insert_contact(&conn, &p.jid, &p.number, &p.first, &p.last, Some(p.row_index), &now)?;
+                    n_book += 1;
+                }
+                if n_book > 0 {
+                    println!("  pump.zuerich/book: {} Buchung(en) — Buchungsmail kam schon von WordPress, keine Begrüssungsmail.", n_book);
+                }
+            }
             let mailable: Vec<&Pending> = pending.iter()
-                .filter(|p| p.email.contains('@'))
+                .filter(|p| p.email.contains('@') && !p.from_book)
                 .collect();
             // Neu-Anmeldungen ohne E-Mail können wir nicht zuverlässig erreichen
             // — sichtbar machen, statt sie still als "begrüsst" zu markieren.
@@ -5091,6 +5125,10 @@ data.forEach(d => {{
                                                unvollständig. Bitte schick mir deine korrekte \
                                                WhatsApp-Nummer kurz zurück, dann nehme ich dich \
                                                in die WhatsApp-Gruppe auf.");
+                            }
+                            // Anmeldung kam nicht über /book → künftig dort buchen.
+                            if book_hint_preset && !p.from_book {
+                                body.push_str(BOOK_HINT);
                             }
                             if let (true, Some(inv)) = (preset.append_wa_invite, &wa_invite) {
                                 body.push_str("\n\n");

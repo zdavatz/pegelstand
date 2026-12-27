@@ -426,6 +426,12 @@ Beim ersten Aufruf ohne Key zeigt das CLI dieselben Schritte mit dem korrekten Z
 
 **`--watch-delivery`** hält die Verbindung nach dem Versand ~50s offen und wertet die Zustell-Quittungen (`messages.update`) aus — pro Kontakt wird der echte Ack-Level protokolliert (`SERVER_ACK` = vom Server angenommen vs. `DELIVERY_ACK` = auf dem Gerät angekommen). So lässt sich die Zustellung bestätigen, **ohne** eine zweite (doppelte) Nachricht zu senden. Der Zustellstatus wird ausserdem in die Ergebnis-JSON zurückgeschrieben. Beispiel: `pegelstand welcome --watch-delivery`.
 
+### Buchungstool pump.zuerich/book
+
+WordPress-Plugin `wordpress/pumptsueri-book` (Details im README dort): Buchung von Indoor-, See-, Builder-Workshop- und Privatlektionen mit Konto, Pflichtangaben (Alter, Grösse, Gewicht, Geschlecht), Swiss-QR-Rechnung und Bestätigungsmail über Gmail-SMTP.
+
+`welcome` (pumper), `welcome in` und `welcome wr` holen zu Beginn jedes Laufs die neuen Buchungen über die REST-Schnittstelle des Plugins (`src/book_import.rs`, Token in `~/.config/pegelstand/ptbook-token.txt`, Stand in `~/.config/pegelstand/ptbook-state.json`) und hängen sie als Zeile an das jeweilige Formular-Sheet; danach laufen WhatsApp, Kalender und Archiv wie bei Formularanmeldungen. /book-Buchungen bekommen keine zweite Begrüssungsmail (die Buchungsmail kam schon von WordPress); wer noch übers alte Formular kommt, bekommt in der Begrüssung den Hinweis, künftig auf /book zu buchen.
+
 ## Wichtige Stationen
 
 | ID   | Name              | Gewässer              | Quelle     |

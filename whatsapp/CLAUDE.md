@@ -72,3 +72,11 @@ End-to-end flow: Google Form (responses sheet) → SQLite → Baileys WhatsApp s
   - **Pro Nummer nur eine Erwähnung** — teilen sich zwei Personen eine Nummer (Paar-Anmeldung), kann WhatsApp sie nicht getrennt taggen; die zweite wird auf der Konsole als „teilt sich eine Nummer" ausgewiesen. Anmeldungen **ohne** gültige Nummer hängen als **Klartext-Name** an die Liste, statt zu fehlen.
   - **`--dry-run` zeigt Empfängerliste + Rohtext, ohne zu senden** — vor jedem echten Post sinnvoll, weil ein Gruppenpost nicht zurückholbar ist.
 - **Tests**: `cargo test --release sync_contacts` — synthetic placeholder numbers (000-padded / US 555 fiction range) covering all parser branches. Never commit real subscriber numbers as test inputs.
+
+## pump.zuerich/book import (`src/book_import.rs`)
+
+- Runs inside `welcome` right after the sheet title is resolved, for presets `pumper` (angebot `see`), `indoor` and `workshop` (only bookings dated 2027-01-09, matching the preset text) — skipped for `--dry-run` and the special runs. Without `~/.config/pegelstand/ptbook-token.txt` it does nothing.
+- `GET https://pump.zuerich/wp-json/ptbook/v1/buchungen?seit_id=N&angebot=X&_=<ms>` (cache-buster: the WordPress.com edge cache once served a stale empty list), header `X-PTBook-Token`. State `~/.config/pegelstand/ptbook-state.json` = last imported booking id per offer.
+- One row per booking (contact person; all participants with age/height/weight/gender in the comment column, prefixed with `book_import::MARKER` = `pump.zuerich/book `). Columns follow each form's layout (indoor A–I, pumper A–K, workshop A–H), date `TT.MM.JJJJ`, RAW append.
+- In the greeting flow, `Pending.from_book` (row contains the marker) → contact is marked greeted without the e-mail (WordPress already sent the booking mail with QR invoice, map link and group link); WhatsApp (`--with-whatsapp`) and calendar run normally. Non-book rows of pumper/indoor/workshop get `BOOK_HINT` ("Bitte buche deine nächsten Lektionen direkt auf https://pump.zuerich/book/ …") appended to mail and — if the run has no /book row — to the WhatsApp text.
+

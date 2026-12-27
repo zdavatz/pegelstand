@@ -1,0 +1,49 @@
+/* Buchungsformular Pump Tsüri – Copyright (C) 2026 Zeno Davatz – GPL-3.0-or-later */
+.ptbook { max-width: 860px; }
+.ptbook fieldset { border: 1px solid #d0d0d0; border-radius: 6px; padding: 1rem 1.2rem; margin: 0 0 1.4rem; }
+.ptbook legend { font-weight: 600; padding: 0 .4rem; }
+.ptbook p { margin: 0 0 .8rem; }
+.ptbook label { display: block; font-size: .95rem; }
+.ptbook input[type=text], .ptbook input[type=email], .ptbook input[type=tel], .ptbook input[type=date],
+.ptbook select, .ptbook textarea {
+	width: 100%; box-sizing: border-box; padding: .5rem .6rem; font: inherit; border: 1px solid #b8b8b8; border-radius: 4px; background: #fff;
+}
+.ptbook-angebote { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: .8rem; }
+.ptbook-angebot { border: 1px solid #d0d0d0; border-radius: 6px; padding: .7rem .8rem; cursor: pointer; }
+.ptbook-angebot.ptbook-aktiv { border-color: #0a7d8c; box-shadow: 0 0 0 2px #0a7d8c33; background: #f2fafb; }
+.ptbook-angebot.ptbook-leer { opacity: .55; cursor: default; }
+.ptbook-angebot .ptbook-klein { display: block; margin-top: .3rem; }
+.ptbook-zeile { display: flex; flex-wrap: wrap; gap: 0 1rem; }
+.ptbook-zeile > p { flex: 1 1 180px; }
+.ptbook-zeile > p.ptbook-breit { flex: 3 1 220px; }
+.ptbook-zeile > p.ptbook-schmal { flex: 0 1 110px; }
+.ptbook-zeile > p.ptbook-weg { flex: 0 0 auto; align-self: flex-end; }
+.ptbook-tn { border-top: 1px dashed #ccc; padding-top: .8rem; }
+.ptbook-tn:first-child { border-top: 0; padding-top: 0; }
+.ptbook-optionen { display: flex; flex-wrap: wrap; gap: .3rem 1.4rem; margin: -.3rem 0 .8rem; }
+.ptbook-check { display: flex !important; gap: .5rem; align-items: flex-start; }
+.ptbook-check input { margin-top: .25rem; }
+.ptbook-check[hidden] { display: none !important; }
+.ptbook-klein { font-size: .85rem; color: #555; }
+.ptbook-preis { font-weight: 600; font-size: 1.1rem; }
+.ptbook-honig { position: absolute; left: -9999px; }
+.ptbook button {
+	display: inline-block; padding: .6rem 1.2rem; font: inherit; border: 0; border-radius: 4px; background: #0a7d8c; color: #fff; cursor: pointer;
+}
+.ptbook button.ptbook-plus { background: #e6f3f5; color: #0a5d68; }
+.ptbook button.ptbook-entfernen { background: transparent; color: #a00; font-size: 1.4rem; padding: .2rem .6rem; }
+.ptbook button:disabled { opacity: .5; cursor: default; }
+.ptbook-fehler { border: 1px solid #c00; background: #fff4f4; padding: .8rem 1rem; border-radius: 6px; margin-bottom: 1.2rem; }
+.ptbook-fehler ul { margin: .4rem 0 0 1.2rem; }
+.ptbook-erfolg { border: 1px solid #2a7a2a; background: #f3fbf3; padding: 1rem 1.2rem; border-radius: 6px; margin-bottom: 1.4rem; }
+.ptbook-anmelden { border: 1px solid #d0d0d0; border-radius: 6px; padding: .8rem 1.2rem; margin-bottom: 1.4rem; }
+.ptbook-anmelden summary { cursor: pointer; font-weight: 600; }
+.ptbook-anmelden form { margin-top: .8rem; max-width: 380px; }
+.ptbook input[type=password] { width: 100%; box-sizing: border-box; padding: .5rem .6rem; font: inherit; border: 1px solid #b8b8b8; border-radius: 4px; }
+.ptbook input[readonly] { background: #f3f3f3; }
+.ptbook-konto { font-size: .95rem; }
+.ptbook-tabelle { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.ptbook-tabelle th, .ptbook-tabelle td { text-align: left; padding: .4rem .5rem; border-bottom: 1px solid #ddd; }
+@media (max-width: 600px) { .ptbook-tabelle { display: block; overflow-x: auto; } }
+.ptbook-koerper[hidden] { display: none !important; }
+.ptbook input[type=number] { width: 100%; box-sizing: border-box; padding: .5rem .6rem; font: inherit; border: 1px solid #b8b8b8; border-radius: 4px; }
