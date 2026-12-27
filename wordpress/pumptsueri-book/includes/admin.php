@@ -276,6 +276,8 @@ final class PTBook_Admin {
 		self::feld( 'Workshops', 'workshops', $e['workshops'], 'textarea', 'Eine Zeile je Workshop: Datum|von|bis|Titel|Preis|Plätze|Ort|Link|Karte. Ohne Zeit steht «Zeit folgt».' );
 		echo '</table><h2>Privatlektion</h2><table class="form-table">';
 		self::feld( 'Preis 1 Stunde (CHF)', 'privat_preis', $e['privat_preis'], 'number' );
+		self::feld( 'Power-Pumper Cap, Unkostenbeitrag (CHF)', 'cap_preis', $e['cap_preis'], 'number' );
+		self::feld( 'Cap-Farben', 'cap_farben', $e['cap_farben'], 'text', 'Mit Komma getrennt.' );
 		self::feld( 'Jede weitere Person (CHF)', 'privat_weitere', $e['privat_weitere'], 'number' );
 		self::feld( 'Material je Person (CHF)', 'privat_material', $e['privat_material'], 'number' );
 		self::feld( 'Neoprenanzug je Person (CHF)', 'privat_wetsuit', $e['privat_wetsuit'], 'number' );

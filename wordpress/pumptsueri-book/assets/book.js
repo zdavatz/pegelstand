@@ -45,6 +45,7 @@
 			case 'indoor': return eigen ? P.indoor_preis_eigen : P.indoor_preis;
 			case 'see': return P.see_preis + ( suit ? P.see_wetsuit : 0 ) - ( eigen ? P.see_eigenes_board : 0 );
 			case 'workshop': return t ? t.preis : 0;
+			case 'cap': return i > 0 ? 0 : P.cap_preis;
 			case 'privat': return ( i > 0 ? P.privat_weitere : 0 ) + ( eigen ? 0 : P.privat_material ) + ( suit ? P.privat_wetsuit : 0 );
 		}
 		return 0;
@@ -95,7 +96,14 @@
 				koerper.hidden = 'workshop' === a;
 			}
 		} );
-		var ok = a && ( 'privat' === a || t );
+		var tnFeld = form.querySelector( '.ptbook-tn-feld' );
+		if ( tnFeld ) {
+			tnFeld.hidden = 'cap' === a;
+		}
+		if ( 'cap' === a ) {
+			total = P.cap_preis;
+		}
+		var ok = a && ( 'privat' === a || 'cap' === a || t );
 		totalEl.textContent = ok ? chf( total ) : '–';
 		plus.disabled = zeilen.length >= maxPersonen();
 	}

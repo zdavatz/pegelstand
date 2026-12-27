@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Pump Tsüri Book
  * Description:       Buchung von Pumpfoil-Lektionen (Indoor im Pool, auf dem See), Workshops und Privatlektionen mit Platzkontingent, Preisoptionen und Swiss-QR-Rechnung (PDF). Kurzcode: [pumptsueri_book]
- * Version:           0.5.3
+ * Version:           0.6.1
  * Requires PHP:      7.4
  * Author:            Zeno Davatz
  * License:           GPL-3.0-or-later
@@ -24,8 +24,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'PTBOOK_VERSION', '0.5.3' );
-define( 'PTBOOK_DB', 4 );
+define( 'PTBOOK_VERSION', '0.6.1' );
+define( 'PTBOOK_DB', 5 );
 define( 'PTBOOK_DIR', plugin_dir_path( __FILE__ ) );
 define( 'PTBOOK_URL', plugin_dir_url( __FILE__ ) );
 

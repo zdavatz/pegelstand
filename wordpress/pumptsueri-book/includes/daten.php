@@ -34,6 +34,7 @@ final class PTBook_Daten {
 		'see'      => 'Lektion auf dem See',
 		'workshop' => 'Builder Workshop',
 		'privat'   => 'Privatlektion',
+		'cap'      => 'Power-Pumper Cap',
 	);
 
 	/* ---------- Tabellen ---------- */
@@ -72,6 +73,7 @@ final class PTBook_Daten {
 			referenz varchar(40) NOT NULL DEFAULT '',
 			status varchar(20) NOT NULL DEFAULT 'reserviert',
 			bemerkung text NULL,
+			extra text NULL,
 			token varchar(40) NOT NULL DEFAULT '',
 			erstellt datetime NOT NULL,
 			PRIMARY KEY  (id),
@@ -142,6 +144,8 @@ final class PTBook_Daten {
 			'privat_material'    => 40,
 			'privat_wetsuit'     => 10,
 			'privat_max'         => 4,
+			'cap_preis'          => 10,
+			'cap_farben'         => 'Pink,Blue,Orange,Green,Yellow',
 			'privat_zeiten'      => '07:00,08:00,09:00,10:00,11:00,12:00,13:00,14:00,15:00,16:00,17:00,18:00,19:00',
 			// Allgemein.
 			'vorlauf_stunden'    => 12,
@@ -329,6 +333,9 @@ final class PTBook_Daten {
 				case 'workshop':
 					$einzel[] = (float) ( $termin['preis'] ?? 0 );
 					break;
+				case 'cap':
+					$einzel[] = (float) $e['cap_preis'];
+					break;
 				case 'privat':
 					// Erste Person im Grundpreis, jede weitere + privat_weitere.
 					$einzel[] = ( $i > 0 ? (float) $e['privat_weitere'] : 0 ) + ( $eigen ? 0 : (float) $e['privat_material'] ) + ( $suit ? (float) $e['privat_wetsuit'] : 0 );
@@ -378,7 +385,7 @@ final class PTBook_Daten {
 			return new WP_Error( 'sperre', 'Der Kalender ist gerade belegt. Bitte in einem Moment nochmals senden.' );
 		}
 		try {
-			if ( 'privat' !== $angebot ) {
+			if ( ! in_array( $angebot, array( 'privat', 'cap' ), true ) ) {
 				$frisch = self::termin( $angebot, $termin['datum'] );
 				if ( ! $frisch || $frisch['frei'] < count( $teilnehmer ) ) {
 					return new WP_Error( 'voll', 'Für diesen Termin sind inzwischen nicht mehr genug Plätze frei. Bitte wähle einen anderen Termin.' );
@@ -406,6 +413,7 @@ final class PTBook_Daten {
 					'ort_kunde' => $k['ort'],
 					'status'    => $status,
 					'bemerkung' => $k['bemerkung'],
+					'extra'     => empty( $k['extra'] ) ? null : wp_json_encode( $k['extra'] ),
 					'token'     => wp_generate_password( 24, false ),
 					'erstellt'  => current_time( 'mysql' ),
 				)
@@ -478,7 +486,17 @@ final class PTBook_Daten {
 		return $b->von . ( $b->bis ? '–' . $b->bis : '' ) . ' Uhr';
 	}
 
+	/** Zusatzangaben (Cap: ausruestung, farbe, video, nummer). */
+	public static function extra( object $b ): array {
+		$x = json_decode( (string) ( $b->extra ?? '' ), true );
+		return is_array( $x ) ? $x : array();
+	}
+
 	public static function termin_text( object $b ): string {
+		if ( 'cap' === $b->angebot ) {
+			$x = self::extra( $b );
+			return $b->titel . ( ! empty( $x['farbe'] ) ? ' (' . $x['farbe'] . ')' : '' ) . ', bestellt am ' . self::datum( $b->datum );
+		}
 		return $b->titel . ', ' . self::wochentag( $b->datum ) . ' ' . self::datum( $b->datum ) . ', ' . self::zeit( $b );
 	}
 
@@ -489,7 +507,10 @@ final class PTBook_Daten {
 	public static function zahlbar_bis( object $b ): string {
 		$e     = self::einstellungen();
 		$heute = substr( $b->erstellt, 0, 10 );
-		$frist = min( strtotime( $heute . ' +' . (int) $e['zahlungsfrist'] . ' days' ), strtotime( $b->datum ) );
+		$frist = strtotime( $heute . ' +' . (int) $e['zahlungsfrist'] . ' days' );
+		if ( 'cap' !== $b->angebot ) {
+			$frist = min( $frist, strtotime( $b->datum ) );
+		}
 		return gmdate( 'd.m.Y', max( $frist, strtotime( $heute ) ) );
 	}
 
@@ -698,7 +719,13 @@ final class PTBook_Daten {
 		$text .= $anfrage ? "Danke für deine Anfrage für eine Privatlektion. Wir melden uns so bald wie möglich und bestätigen dir den Termin.\n\n" : "Danke für deine Buchung bei Pump Tsüri!\n\n";
 		$text .= 'Buchung: ' . $b->nummer . "\n";
 		$text .= 'Termin: ' . self::termin_text( $b ) . "\n";
-		$text .= 'Ort: ' . ( $b->ort ?: 'nach Absprache' ) . "\n";
+		if ( 'cap' === $b->angebot ) {
+			$x     = self::extra( $b );
+			$text .= 'Versand an: ' . trim( $b->vorname . ' ' . $b->nachname ) . ', ' . $b->strasse . ', ' . trim( $b->plz . ' ' . $b->ort_kunde ) . "\n";
+			$text .= 'Video: ' . ( $x['video'] ?? '' ) . "\n";
+		} else {
+			$text .= 'Ort: ' . ( $b->ort ?: 'nach Absprache' ) . "\n";
+		}
 		$karte = self::karte( $b );
 		if ( '' !== $karte ) {
 			$text .= 'Karte: ' . $karte . "\n";
@@ -707,6 +734,8 @@ final class PTBook_Daten {
 		$text .= 'Total: CHF ' . self::chf( (float) $b->betrag ) . ( $anfrage ? '' : ', zahlbar bis ' . self::zahlbar_bis( $b ) ) . "\n\n";
 		if ( 'indoor' === $b->angebot ) {
 			$text .= "Bring Badehose und Handtuch mit. Die Lektion dauert eine Stunde inklusive Umziehen und Duschen; das Wasser ist 30 °C warm.\n\n";
+		} elseif ( 'cap' === $b->angebot ) {
+			$text .= "Herzliche Gratulation zur erreichten Minute! Sobald die Rechnung bezahlt ist, lege ich dir die Cap auf die Post.\n\n";
 		} elseif ( 'see' === $b->angebot ) {
 			$text .= "Die Lektion auf dem See dauert 2 Stunden. Bei Sturm oder Gewitter verschieben wir – du hörst rechtzeitig von uns.\n\n";
 		}
@@ -728,6 +757,9 @@ final class PTBook_Daten {
 			$adm  = ( $anfrage ? 'Neue Anfrage ' : 'Neue Buchung ' ) . $b->nummer . "\n\n";
 			$adm .= self::termin_text( $b ) . ', CHF ' . self::chf( (float) $b->betrag ) . "\n";
 			$adm .= 'Gebucht von: ' . $b->vorname . ' ' . $b->nachname . ', ' . $b->email . ', ' . $b->mobile . "\n";
+			foreach ( self::extra( $b ) as $xk => $xv ) {
+				$adm .= ucfirst( $xk ) . ': ' . $xv . "\n";
+			}
 			if ( $b->plz ) {
 				$adm .= trim( $b->strasse ) . ', ' . trim( $b->plz . ' ' . $b->ort_kunde ) . "\n";
 			}

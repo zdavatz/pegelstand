@@ -428,11 +428,11 @@ Beim ersten Aufruf ohne Key zeigt das CLI dieselben Schritte mit dem korrekten Z
 
 ### Buchungstool pump.zuerich/book
 
-WordPress-Plugin `wordpress/pumptsueri-book` (Details im README dort): Buchung von Indoor-, See-, Builder-Workshop- und Privatlektionen mit Konto, Pflichtangaben (Alter, Grösse, Gewicht, Geschlecht), Swiss-QR-Rechnung und Bestätigungsmail über Gmail-SMTP.
+WordPress-Plugin `wordpress/pumptsueri-book` (Details im README dort): Buchung von Indoor-, See-, Builder-Workshop- und Privatlektionen sowie Bestellung der Power-Pumper Cap (CHF 10) mit Konto, Pflichtangaben (Alter, Grösse, Gewicht, Geschlecht), Swiss-QR-Rechnung und Bestätigungsmail über Gmail-SMTP.
 
-`welcome` (pumper), `welcome in` und `welcome wr` holen zu Beginn jedes Laufs die neuen Buchungen über die REST-Schnittstelle des Plugins (`src/book_import.rs`, Token in `~/.config/pegelstand/ptbook-token.txt`, Stand in `~/.config/pegelstand/ptbook-state.json`) und hängen sie als Zeile an das jeweilige Formular-Sheet; danach laufen WhatsApp, Kalender und Archiv wie bei Formularanmeldungen. /book-Buchungen bekommen keine zweite Begrüssungsmail (die Buchungsmail kam schon von WordPress); wer noch übers alte Formular kommt, bekommt in der Begrüssung den Hinweis, künftig auf /book zu buchen.
+`welcome` (pumper), `welcome in`, `welcome wr` und `welcome pp` (Cap-Bestellungen → Power-Pumper-Sheet, danach Mützen-Dokument) holen zu Beginn jedes Laufs die neuen Buchungen über die REST-Schnittstelle des Plugins (`src/book_import.rs`, Token in `~/.config/pegelstand/ptbook-token.txt`, Stand in `~/.config/pegelstand/ptbook-state.json`) und hängen sie als Zeile an das jeweilige Formular-Sheet; danach laufen WhatsApp, Kalender und Archiv wie bei Formularanmeldungen. /book-Buchungen bekommen keine zweite Begrüssungsmail (die Buchungsmail kam schon von WordPress); wer noch übers alte Formular kommt, bekommt in der Begrüssung den Hinweis, künftig auf /book zu buchen.
 
-Die alten Google-Formulare laufen parallel weiter (gleiche Sheets, gleiche Begrüssung), zählen aber nicht gegen die Plätze auf /book. Die Beiträge «Pool Pump Zürich» und «Friday, Saturday, Sunday Morning Pumpfoil» haben einen Knopf «Jetzt buchen / Book now» mit `?angebot=indoor` bzw. `?angebot=see`.
+Die alten Google-Formulare laufen parallel weiter (gleiche Sheets, gleiche Begrüssung), zählen aber nicht gegen die Plätze auf /book. Die Beiträge «Pool Pump Zürich» und «Friday, Saturday, Sunday Morning Pumpfoil» haben einen Knopf «Jetzt buchen / Book now» mit `?angebot=indoor` bzw. `?angebot=see`, die Seite «Challenge» einen Knopf «Cap bestellen / Order your cap» (`?angebot=cap`).
 
 Testbuchung prüfen: buchen auf /book → Mail (über Gmail-SMTP, mit QR-Rechnung) → `welcome in --dry-run` → `welcome in`. Danach aufräumen: Buchung im Backend stornieren, Kalendereintrag und Sheet-Zeile (Kommentar `pump.zuerich/book <Nr>`) löschen.
 

@@ -88,6 +88,10 @@ final class PTBook_API {
 				'email'      => $b->email,
 				'mobile'     => $b->mobile,
 				'bemerkung'  => (string) $b->bemerkung,
+				'strasse'    => (string) $b->strasse,
+				'plz'        => (string) $b->plz,
+				'ort_kunde'  => (string) $b->ort_kunde,
+				'extra'      => (object) PTBook_Daten::extra( $b ),
 				'erstellt'   => $b->erstellt,
 				'teilnehmer' => $tn,
 			);

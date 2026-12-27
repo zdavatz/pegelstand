@@ -13,9 +13,10 @@ QR-Rechnung (`includes/qr.php`, `includes/qrrechnung.php`) sind von dort
 | **Indoor im Pool** (SSA Riedtli, Wasser 30 °C) | jeden Freitag 12:15–13:15, 23.10.2026–23.04.2027, nicht in den Zürcher Schulferien | CHF 50 mit unserem Material, CHF 40 mit eigenem | 6 |
 | **See** (Pump Tiefenbrunnen) | Donnerstag bis Sonntag 07:00–09:00 (2 h), nach den Frühlings- bis vor den Herbstferien (Vorgabe 13.05.–10.10.2027) | CHF 65, Neoprenanzug + 10, eigenes Board − 15 | 6 |
 | **Builder Workshop** | Liste in den Einstellungen (`Datum|von|bis|Titel|Preis|Plätze|Ort|Link|Karte`): 09.01.2027 ONIX Foil Repair Workshop (CHF 100), 26.06.2027 Builder Workshop (CHF 300) | je Workshop | je Workshop |
+| **Power-Pumper Cap** (WakeThief Challenge, ≥ 1 Minute pumpen) | jederzeit; Ausrüstung, Farbe, Video-Link, Zustimmung Pflicht, Nummer freiwillig; Versandadresse Pflicht | Unkostenbeitrag CHF 10 inkl. Versand | – |
 | **Privatlektion** | Wunschdatum und Startzeit, Status «Anfrage», im Backend bestätigen | CHF 150 je Stunde für die erste Person, jede weitere + 40, Material + 40, Neopren + 10 je Person | bis 4 Personen |
 
-`?angebot=indoor|see|workshop|privat` wählt ein Angebot vor (für Knöpfe in
+`?angebot=indoor|see|workshop|privat|cap` wählt ein Angebot vor (für Knöpfe in
 Beiträgen). Termine, Zeiten, Preise, Plätze, Schulferien und Workshops stehen
 in «Buchungen → Einstellungen».
 

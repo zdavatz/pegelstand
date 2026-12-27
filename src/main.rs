@@ -5054,6 +5054,11 @@ data.forEach(d => {{
             // (Standard seit 18.07.2026) dieselben Dokumente erzeugt wie der
             // WhatsApp-Pfad.
             let mut mailed_recipients: Vec<&Pending> = Vec::new();
+            // /book-Buchungen gelten als begrüsst (Buchungsmail von WordPress):
+            // wie gemailte behandeln → Kalender, Gruppe (workshop), Mützen-Doc (pp).
+            if !dry_run {
+                mailed_recipients.extend(pending.iter().filter(|p| p.from_book));
+            }
             if !mailable.is_empty() {
                 let personalize = |tmpl: &str, p: &Pending| -> String {
                     let name = format!("{} {}", p.first, p.last);

@@ -54,6 +54,15 @@ pub struct Buchung {
     pub mobile: String,
     #[serde(default)]
     pub bemerkung: String,
+    #[serde(default)]
+    pub strasse: String,
+    #[serde(default)]
+    pub plz: String,
+    #[serde(default)]
+    pub ort_kunde: String,
+    /// Zusatzangaben (Cap: ausruestung, farbe, video, nummer).
+    #[serde(default)]
+    pub extra: std::collections::BTreeMap<String, String>,
     pub erstellt: String,
     #[serde(default)]
     pub teilnehmer: Vec<Teilnehmer>,
@@ -146,6 +155,15 @@ fn zeile(preset: &str, b: &Buchung, workshop_datum: Option<&str>) -> Option<Vec<
         // Workshop: A Zeitstempel, B E-Mail, C Nachname, D Vorname, E Mobile,
         // F Stadt, G Raum, H Kommentar. Der Welcome-Text des Presets nennt ein
         // festes Datum — nur Buchungen für genau diesen Workshop übernehmen.
+        // Power Pumper (Formularantworten 1): A Zeitstempel, B Name, C Surname,
+        // D Mobile, E Equipment, F Adresse, G Farbe, H Video, I Email,
+        // J Zustimmung, K Nummer.
+        "pp" => {
+            let x = |k: &str| b.extra.get(k).cloned().unwrap_or_default();
+            let adresse = format!("{}, {} {}", b.strasse.trim(), b.plz.trim(), b.ort_kunde.trim());
+            Some(vec![ts, b.vorname.clone(), b.nachname.clone(), b.mobile.clone(), x("ausruestung"), adresse,
+                x("farbe"), x("video"), b.email.clone(), format!("Yes · {}", kommentar(b)), x("nummer")])
+        }
         "workshop" if workshop_datum == Some(b.datum.as_str()) => Some(vec![ts, b.email.clone(), b.nachname.clone(),
             b.vorname.clone(), b.mobile.clone(), "Zürich".into(), String::new(), kommentar(b)]),
         _ => None,
@@ -167,6 +185,7 @@ pub async fn import(
         "indoor" => "indoor",
         "pumper" => "see",
         "workshop" => "workshop",
+        "pp" => "cap",
         _ => return Ok(0),
     };
     let Some(tok) = token() else { return Ok(0) };
@@ -219,7 +238,8 @@ mod tests {
         Buchung {
             id: 7, nummer: "2027-0007".into(), angebot: angebot.into(), datum: datum.into(), titel: "T".into(),
             vorname: "Erika".into(), nachname: "Muster".into(), email: "erika@example.org".into(),
-            mobile: "+41 79 000 00 00".into(), bemerkung: String::new(), erstellt: "2026-12-27 15:40:12".into(),
+            mobile: "+41 79 000 00 00".into(), bemerkung: String::new(), strasse: String::new(), plz: String::new(),
+            ort_kunde: String::new(), extra: Default::default(), erstellt: "2026-12-27 15:40:12".into(),
             teilnehmer: vec![Teilnehmer { vorname: "Erika".into(), nachname: "Muster".into(), alter: 40, groesse: 170, gewicht: 65,
                 geschlecht: "w".into(), eigenes_material: true, wetsuit: false }],
         }
@@ -241,6 +261,12 @@ mod tests {
         let z = zeile("pumper", &b("see", "2027-05-13"), None).unwrap();
         assert_eq!((z[2].as_str(), z[9].as_str(), z[7].as_str()), ("+41 79 000 00 00", "Erika", "13.05.2027"));
         assert_eq!((z[4].as_str(), z[5].as_str(), z[6].as_str()), ("65", "170", "40"));
+        let mut c = b("cap", "2026-12-27");
+        c.strasse = "Musterweg 1".into(); c.plz = "8000".into(); c.ort_kunde = "Zürich".into();
+        c.extra.insert("farbe".into(), "Pink".into());
+        let z = zeile("pp", &c, None).unwrap();
+        assert_eq!((z[1].as_str(), z[5].as_str(), z[6].as_str()), ("Erika", "Musterweg 1, 8000 Zürich", "Pink"));
+        assert!(z[9].contains(MARKER));
         assert!(zeile("workshop", &b("workshop", "2027-06-26"), Some("2027-01-09")).is_none());
         assert!(zeile("workshop", &b("workshop", "2027-01-09"), Some("2027-01-09")).is_some());
     }

@@ -146,6 +146,16 @@ final class PTBook_Formular {
 					'frei'    => (int) $e['privat_max'],
 				);
 			}
+		} elseif ( 'cap' === $angebot ) {
+			$termin = array(
+				'angebot' => 'cap',
+				'datum'   => current_time( 'Y-m-d' ),
+				'von'     => '',
+				'bis'     => '',
+				'titel'   => PTBook_Daten::ANGEBOTE['cap'],
+				'ort'     => '',
+				'frei'    => 1,
+			);
 		} else {
 			$termin = PTBook_Daten::termin( $angebot, self::feld( 'datum_' . $angebot ) );
 			if ( ! $termin ) {
@@ -156,6 +166,9 @@ final class PTBook_Formular {
 		// Teilnehmer.
 		$teilnehmer = array();
 		$roh        = isset( $_POST['tn'] ) && is_array( $_POST['tn'] ) ? wp_unslash( $_POST['tn'] ) : array(); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
+		if ( 'cap' === $angebot ) {
+			$roh = array( array( 'vorname' => self::feld( 'vorname' ), 'nachname' => self::feld( 'nachname' ) ) ); // Cap: nur die bestellende Person
+		}
 		foreach ( array_slice( array_values( $roh ), 0, 20 ) as $t ) {
 			$vn = trim( sanitize_text_field( $t['vorname'] ?? '' ) );
 			$nn = trim( sanitize_text_field( $t['nachname'] ?? '' ) );
@@ -233,6 +246,30 @@ final class PTBook_Formular {
 		}
 		if ( '' !== $k['mobile'] && ! preg_match( '/^\+?[0-9 ()\/.-]{7,20}$/', $k['mobile'] ) ) {
 			$f[] = 'Die Mobilnummer ist ungültig.';
+		}
+		if ( 'cap' === $angebot ) {
+			$farben     = array_map( 'trim', explode( ',', (string) $e['cap_farben'] ) );
+			$k['extra'] = array(
+				'ausruestung' => self::feld( 'cap_ausruestung' ),
+				'farbe'       => self::feld( 'cap_farbe' ),
+				'video'       => esc_url_raw( self::feld( 'cap_video' ) ),
+				'nummer'      => self::feld( 'cap_nummer' ),
+			);
+			if ( '' === $k['strasse'] || '' === $k['plz'] || '' === $k['ort'] ) {
+				$f[] = 'Für den Versand der Cap brauchen wir Strasse, PLZ und Ort.';
+			}
+			if ( '' === $k['extra']['ausruestung'] ) {
+				$f[] = 'Bitte die Ausrüstung angeben (Board, Mast, Frontflügel, Stabilizer, Winkel).';
+			}
+			if ( ! in_array( $k['extra']['farbe'], $farben, true ) ) {
+				$f[] = 'Bitte die Farbe der Cap wählen.';
+			}
+			if ( ! preg_match( '#^https?://#', $k['extra']['video'] ) ) {
+				$f[] = 'Bitte den Link zum Video (mindestens 1 Minute pumpen) angeben.';
+			}
+			if ( empty( $_POST['cap_zustimmung'] ) ) {
+				$f[] = 'Bitte bestätige, dass Wake Thief deinen Clip und Namen verwenden darf.';
+			}
 		}
 		if ( ( '' === $k['plz'] ) !== ( '' === $k['ort'] ) ) {
 			$f[] = 'Bitte PLZ und Ort zusammen angeben (oder beides leer lassen).';
@@ -395,6 +432,7 @@ final class PTBook_Formular {
 			'indoor'   => 'Im warmen Pool der SSA Riedtli, Zürich – freitags ' . $e['indoor_von'] . '–' . $e['indoor_bis'] . ' Uhr, eine Stunde inklusive Umziehen und Duschen, Wasser 30 °C. CHF ' . (int) $e['indoor_preis'] . ' mit unserem Material, CHF ' . (int) $e['indoor_preis_eigen'] . ' mit eigenem Material. Keine Lektionen in den Zürcher Schulferien.',
 			'see'      => 'Auf dem Zürichsee (' . $e['see_ort'] . '), Donnerstag bis Sonntag ' . $e['see_von'] . '–' . $e['see_bis'] . ' Uhr, 2 Stunden, höchstens ' . (int) $e['see_plaetze'] . ' Personen. CHF ' . (int) $e['see_preis'] . ' inklusive Board und Foil, Neoprenanzug + CHF ' . (int) $e['see_wetsuit'] . ', mit eigenem Board − CHF ' . (int) $e['see_eigenes_board'] . '.',
 			'workshop' => 'Builder Workshops an einzelnen Samstagen – Preis je Person beim Termin.',
+			'cap'      => 'Du pumpst länger als 1 Minute? Dann bekommst du die offizielle WakeThief Cap (WakeThief Challenge) – Unkostenbeitrag CHF ' . (int) $e['cap_preis'] . '.- inklusive Versand. Mit Video-Link bestellen.',
 			'privat'   => 'Eine Stunde nur für dich oder deine Gruppe (bis ' . (int) $e['privat_max'] . ' Personen): CHF ' . (int) $e['privat_preis'] . ', jede weitere Person + CHF ' . (int) $e['privat_weitere'] . ', Material + CHF ' . (int) $e['privat_material'] . ' und Neoprenanzug + CHF ' . (int) $e['privat_wetsuit'] . ' je Person. Wir bestätigen den Termin persönlich.',
 		);
 
@@ -409,6 +447,7 @@ final class PTBook_Formular {
 				'privat_material'    => (float) $e['privat_material'],
 				'privat_weitere'     => (float) $e['privat_weitere'],
 				'privat_wetsuit'     => (float) $e['privat_wetsuit'],
+				'cap_preis'          => (float) $e['cap_preis'],
 			),
 			'termine' => array_map(
 				static fn( $liste ) => array_map( static fn( $t ) => array( 'datum' => $t['datum'], 'frei' => $t['frei'], 'preis' => $t['preis'] ), $liste ),
@@ -426,13 +465,13 @@ final class PTBook_Formular {
 		// 1. Angebot.
 		echo '<fieldset><legend>1. Was möchtest du buchen?</legend><div class="ptbook-angebote">';
 		foreach ( PTBook_Daten::ANGEBOTE as $a => $label ) {
-			$leer = 'privat' !== $a && ! $termine[ $a ];
+			$leer = ! in_array( $a, array( 'privat', 'cap' ), true ) && ! $termine[ $a ];
 			echo '<label class="ptbook-angebot' . ( $leer ? ' ptbook-leer' : '' ) . '"><input type="radio" name="angebot" value="' . esc_attr( $a ) . '"' . checked( $gew, $a, false ) . disabled( $leer, true, false ) . '> <strong>' . esc_html( $label ) . '</strong><span class="ptbook-klein">' . esc_html( $leer ? 'Zurzeit keine buchbaren Termine.' : $beschreibung[ $a ] ) . '</span></label>';
 		}
 		echo '</div></fieldset>';
 
 		// 2. Termin.
-		echo '<fieldset><legend>2. Termin</legend>';
+		echo '<fieldset><legend>2. Termin / Angaben</legend>';
 		echo '<p class="ptbook-hinweis-wahl">Bitte zuerst oben ein Angebot wählen.</p>';
 		foreach ( array( 'indoor', 'see', 'workshop' ) as $a ) {
 			echo '<div class="ptbook-teil" data-angebot="' . esc_attr( $a ) . '"><p><label>Datum<select name="datum_' . esc_attr( $a ) . '"><option value="">– bitte wählen –</option>';
@@ -461,10 +500,21 @@ final class PTBook_Formular {
 			echo '<option value="' . esc_attr( $v ) . '"' . selected( self::alt( 'privat_ort', 'see' ), $v, false ) . '>' . esc_html( $l ) . '</option>';
 		}
 		echo '</select></label></p></div></div>';
+		echo '<div class="ptbook-teil" data-angebot="cap">';
+		echo '<p class="ptbook-klein">Die Cap geht an die bestellende Person (Kontakt unten); die Adresse ist für den Versand Pflicht. <a href="https://pump.zuerich/challenge/" target="_blank" rel="noopener">Zur Challenge</a></p>';
+		echo '<p><label>Ausrüstung * (Board, Mastlänge, Frontflügel, Stabilizer, Winkeladapter)<input type="text" name="cap_ausruestung" value="' . esc_attr( self::alt( 'cap_ausruestung' ) ) . '"></label></p>';
+		echo '<div class="ptbook-zeile"><p><label>Farbe der Cap *<select name="cap_farbe"><option value="">–</option>';
+		foreach ( array_map( 'trim', explode( ',', (string) $e['cap_farben'] ) ) as $fa ) {
+			echo '<option' . selected( self::alt( 'cap_farbe' ), $fa, false ) . '>' . esc_html( $fa ) . '</option>';
+		}
+		echo '</select></label></p><p><label>Nummer auf der Cap (freiwillig)<input type="text" name="cap_nummer" maxlength="10" value="' . esc_attr( self::alt( 'cap_nummer' ) ) . '"></label></p></div>';
+		echo '<p><label>Link zum Video * (mindestens 1 Minute pumpen)<input type="url" name="cap_video" placeholder="https://…" value="' . esc_attr( self::alt( 'cap_video' ) ) . '"></label></p>';
+		echo '<p><label class="ptbook-check"><input type="checkbox" name="cap_zustimmung" value="1"' . checked( ! empty( $_POST['cap_zustimmung'] ), true, false ) . '> <span>Mit der Cap erlaube ich Wake Thief, meinen Clip und Namen in Videos und auf Social Media zu verwenden. *</span></label></p>';
+		echo '</div>';
 		echo '</fieldset>';
 
 		// 3. Teilnehmer.
-		echo '<fieldset><legend>3. Teilnehmer</legend><div class="ptbook-tn-liste">';
+		echo '<fieldset class="ptbook-tn-feld"><legend>3. Teilnehmer</legend><div class="ptbook-tn-liste">';
 		$alt_tn = isset( $_POST['tn'] ) && is_array( $_POST['tn'] ) ? wp_unslash( $_POST['tn'] ) : array( array() ); // phpcs:ignore
 		foreach ( array_values( $alt_tn ) as $i => $t ) {
 			self::tn_zeile( (string) $i, (array) $t );
