@@ -432,6 +432,10 @@ WordPress-Plugin `wordpress/pumptsueri-book` (Details im README dort): Buchung v
 
 `welcome` (pumper), `welcome in` und `welcome wr` holen zu Beginn jedes Laufs die neuen Buchungen über die REST-Schnittstelle des Plugins (`src/book_import.rs`, Token in `~/.config/pegelstand/ptbook-token.txt`, Stand in `~/.config/pegelstand/ptbook-state.json`) und hängen sie als Zeile an das jeweilige Formular-Sheet; danach laufen WhatsApp, Kalender und Archiv wie bei Formularanmeldungen. /book-Buchungen bekommen keine zweite Begrüssungsmail (die Buchungsmail kam schon von WordPress); wer noch übers alte Formular kommt, bekommt in der Begrüssung den Hinweis, künftig auf /book zu buchen.
 
+Die alten Google-Formulare laufen parallel weiter (gleiche Sheets, gleiche Begrüssung), zählen aber nicht gegen die Plätze auf /book. Die Beiträge «Pool Pump Zürich» und «Friday, Saturday, Sunday Morning Pumpfoil» haben einen Knopf «Jetzt buchen / Book now» mit `?angebot=indoor` bzw. `?angebot=see`.
+
+Testbuchung prüfen: buchen auf /book → Mail (über Gmail-SMTP, mit QR-Rechnung) → `welcome in --dry-run` → `welcome in`. Danach aufräumen: Buchung im Backend stornieren, Kalendereintrag und Sheet-Zeile (Kommentar `pump.zuerich/book <Nr>`) löschen.
+
 ## Wichtige Stationen
 
 | ID   | Name              | Gewässer              | Quelle     |
