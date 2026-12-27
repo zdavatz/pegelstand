@@ -20,6 +20,12 @@ QR-Rechnung (`includes/qr.php`, `includes/qrrechnung.php`) sind von dort
 Beiträgen). Termine, Zeiten, Preise, Plätze, Schulferien und Workshops stehen
 in «Buchungen → Einstellungen».
 
+Das Angebot wählt man im Formular per Dropdown; darunter erscheint nur die
+Beschreibung des gewählten Angebots, mit Links (neuer Tab): Indoor → Pool auf
+Google Maps (`karte_indoor`) + Blogpost (`info_indoor`), See → Spot auf
+Google Maps (`karte_see`) + Blogpost (`info_see`), Workshop → Beitrag je
+Workshop (Feld *Link* der Workshop-Zeile), Cap → Challenge-Seite.
+
 ## Ablauf
 
 1. Angebot und Termin wählen (nur Termine mit freien Plätzen, buchbar bis 12 h
@@ -55,7 +61,7 @@ Zahlungsreferenz beim nächsten Rechnungsabruf nachträglich.
 
 ## Schnittstelle für pegelstand `welcome`
 
-`GET /wp-json/ptbook/v1/buchungen?seit_id=N&angebot=indoor|see|workshop`
+`GET /wp-json/ptbook/v1/buchungen?seit_id=N&angebot=indoor|see|workshop|cap`
 mit Kopfzeile `X-PTBook-Token` (Token in den Einstellungen; lokal in
 `~/.config/pegelstand/ptbook-token.txt`, nie im Repo). Liefert reservierte und
 bezahlte Buchungen samt Teilnehmern, `Cache-Control: no-store` (der
