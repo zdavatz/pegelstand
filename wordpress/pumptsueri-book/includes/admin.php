@@ -288,6 +288,8 @@ final class PTBook_Admin {
 		self::feld( 'Zahlungsfrist (Tage, höchstens bis zum Termin)', 'zahlungsfrist', $e['zahlungsfrist'], 'number' );
 		self::feld( 'Benachrichtigungen an', 'admin_email', $e['admin_email'], 'email' );
 		self::feld( 'Datenschutz-URL', 'datenschutz_url', $e['datenschutz_url'], 'url' );
+		self::feld( 'Infoseite Indoor (Link)', 'info_indoor', $e['info_indoor'], 'url', 'Blogpost, im Formular unter der Beschreibung verlinkt.' );
+		self::feld( 'Infoseite See (Link)', 'info_see', $e['info_see'], 'url', 'Blogpost, im Formular unter der Beschreibung verlinkt.' );
 		self::feld( 'Karte Indoor (Link)', 'karte_indoor', $e['karte_indoor'], 'url', 'Kartenlink zum Ort, steht in der Buchungsmail.' );
 		self::feld( 'Karte See (Link)', 'karte_see', $e['karte_see'], 'url' );
 		self::feld( 'WhatsApp-Gruppenchat Pool (Indoor)', 'wa_indoor', $e['wa_indoor'], 'url', 'Einladungslink (chat.whatsapp.com/…), steht in der Buchungsmail.' );

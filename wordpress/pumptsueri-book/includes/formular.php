@@ -472,6 +472,9 @@ final class PTBook_Formular {
 		echo '</select></p>';
 		foreach ( PTBook_Daten::ANGEBOTE as $a => $label ) {
 			$mehr = '';
+			if ( '' !== (string) ( $e[ 'info_' . $a ] ?? '' ) ) {
+				$mehr .= '<br><a href="' . esc_url( $e[ 'info_' . $a ] ) . '" target="_blank" rel="noopener">Alle Infos im Blog</a>';
+			}
 			if ( 'workshop' === $a ) {
 				foreach ( $termine['workshop'] as $t ) {
 					if ( $t['link'] ) {
@@ -482,6 +485,9 @@ final class PTBook_Formular {
 			$text = esc_html( $beschreibung[ $a ] );
 			if ( 'indoor' === $a && '' !== (string) $e['karte_indoor'] ) {
 				$text = str_replace( esc_html( 'Pool der SSA Riedtli, Zürich' ), '<a href="' . esc_url( $e['karte_indoor'] ) . '" target="_blank" rel="noopener">' . esc_html( 'Pool der SSA Riedtli, Zürich' ) . '</a>', $text );
+			}
+			if ( 'see' === $a && '' !== (string) $e['karte_see'] && '' !== (string) $e['see_ort'] ) {
+				$text = str_replace( esc_html( $e['see_ort'] ), '<a href="' . esc_url( $e['karte_see'] ) . '" target="_blank" rel="noopener">' . esc_html( $e['see_ort'] ) . '</a>', $text );
 			}
 			echo '<p class="ptbook-beschreibung" data-angebot="' . esc_attr( $a ) . '"' . ( $gew === $a ? '' : ' hidden' ) . '>' . $text . $mehr . '</p>'; // phpcs:ignore -- $text ist escaped
 		}

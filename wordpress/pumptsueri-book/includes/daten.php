@@ -159,6 +159,8 @@ final class PTBook_Daten {
 			'iban'               => '',
 			'twint'              => '',
 			'karte_indoor'       => '',
+			'info_indoor'        => 'https://pump.zuerich/2025/01/15/pool-pump-zurich-every-friday-for-lunch/',
+			'info_see'           => 'https://pump.zuerich/2025/06/11/friday-saturday-sunday-morning-pumpfoil/',
 			'karte_see'          => 'https://maps.app.goo.gl/gCBLZUbzhEigRo3i7',
 			'wa_indoor'          => '',
 			'wa_see'             => '',
