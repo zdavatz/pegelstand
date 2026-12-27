@@ -463,12 +463,17 @@ final class PTBook_Formular {
 		echo '<p class="ptbook-honig"><label>Website <input type="text" name="ptbook_website" tabindex="-1" autocomplete="off"></label></p>';
 
 		// 1. Angebot.
-		echo '<fieldset><legend>1. Was möchtest du buchen?</legend><div class="ptbook-angebote">';
+		echo '<fieldset><legend>1. Was möchtest du buchen?</legend>';
+		echo '<p><select name="angebot" class="ptbook-angebot-wahl"><option value="">– bitte wählen –</option>';
 		foreach ( PTBook_Daten::ANGEBOTE as $a => $label ) {
 			$leer = ! in_array( $a, array( 'privat', 'cap' ), true ) && ! $termine[ $a ];
-			echo '<label class="ptbook-angebot' . ( $leer ? ' ptbook-leer' : '' ) . '"><input type="radio" name="angebot" value="' . esc_attr( $a ) . '"' . checked( $gew, $a, false ) . disabled( $leer, true, false ) . '> <strong>' . esc_html( $label ) . '</strong><span class="ptbook-klein">' . esc_html( $leer ? 'Zurzeit keine buchbaren Termine.' : $beschreibung[ $a ] ) . '</span></label>';
+			echo '<option value="' . esc_attr( $a ) . '"' . selected( $gew, $a, false ) . disabled( $leer, true, false ) . '>' . esc_html( $label . ( $leer ? ' (zurzeit keine Termine)' : '' ) ) . '</option>';
 		}
-		echo '</div></fieldset>';
+		echo '</select></p>';
+		foreach ( PTBook_Daten::ANGEBOTE as $a => $label ) {
+			echo '<p class="ptbook-beschreibung" data-angebot="' . esc_attr( $a ) . '"' . ( $gew === $a ? '' : ' hidden' ) . '>' . esc_html( $beschreibung[ $a ] ) . '</p>';
+		}
+		echo '</fieldset>';
 
 		// 2. Termin.
 		echo '<fieldset><legend>2. Termin / Angaben</legend>';

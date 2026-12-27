@@ -48,3 +48,6 @@
 .ptbook-koerper[hidden] { display: none !important; }
 .ptbook input[type=number] { width: 100%; box-sizing: border-box; padding: .5rem .6rem; font: inherit; border: 1px solid #b8b8b8; border-radius: 4px; }
 .ptbook-tn-feld[hidden] { display: none !important; }
+.ptbook select.ptbook-angebot-wahl { font-size: 1.05rem; font-weight: 600; }
+.ptbook-beschreibung { background: #f2fafb; border-left: 4px solid #0a7d8c; padding: .7rem 1rem; margin: .4rem 0 0; }
+.ptbook-beschreibung[hidden] { display: none !important; }

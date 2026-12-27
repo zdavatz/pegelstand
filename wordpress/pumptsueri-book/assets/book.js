@@ -14,8 +14,8 @@
 	var zaehler = 1000;
 
 	function angebot() {
-		var r = form.querySelector( 'input[name="angebot"]:checked' );
-		return r ? r.value : '';
+		var s = form.querySelector( 'select[name="angebot"]' );
+		return s ? s.value : '';
 	}
 
 	function termin( a ) {
@@ -60,8 +60,8 @@
 		if ( hinweis ) {
 			hinweis.hidden = !! a;
 		}
-		form.querySelectorAll( '.ptbook-angebot' ).forEach( function ( l ) {
-			l.classList.toggle( 'ptbook-aktiv', !! l.querySelector( 'input:checked' ) );
+		form.querySelectorAll( '.ptbook-beschreibung' ).forEach( function ( el ) {
+			el.hidden = el.getAttribute( 'data-angebot' ) !== a;
 		} );
 
 		// Optionen je Angebot.
