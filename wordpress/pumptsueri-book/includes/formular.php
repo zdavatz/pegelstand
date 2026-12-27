@@ -471,7 +471,15 @@ final class PTBook_Formular {
 		}
 		echo '</select></p>';
 		foreach ( PTBook_Daten::ANGEBOTE as $a => $label ) {
-			echo '<p class="ptbook-beschreibung" data-angebot="' . esc_attr( $a ) . '"' . ( $gew === $a ? '' : ' hidden' ) . '>' . esc_html( $beschreibung[ $a ] ) . '</p>';
+			$mehr = '';
+			if ( 'workshop' === $a ) {
+				foreach ( $termine['workshop'] as $t ) {
+					if ( $t['link'] ) {
+						$mehr .= '<br><a href="' . esc_url( $t['link'] ) . '" target="_blank" rel="noopener">' . esc_html( PTBook_Daten::datum( $t['datum'] ) . ' ' . $t['titel'] ) . ' – alle Infos</a>';
+					}
+				}
+			}
+			echo '<p class="ptbook-beschreibung" data-angebot="' . esc_attr( $a ) . '"' . ( $gew === $a ? '' : ' hidden' ) . '>' . esc_html( $beschreibung[ $a ] ) . $mehr . '</p>';
 		}
 		echo '</fieldset>';
 

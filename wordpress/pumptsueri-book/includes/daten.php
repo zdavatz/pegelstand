@@ -137,7 +137,7 @@ final class PTBook_Daten {
 			// Zürcher Schulferien: von|bis|Name, eine Zeile je Ferien.
 			'ferien'             => "2026-10-05|2026-10-16|Herbstferien\n2026-12-21|2027-01-01|Weihnachtsferien\n2027-02-15|2027-02-26|Sportferien\n2027-03-25|2027-03-29|Ostern\n2027-04-26|2027-05-07|Frühlingsferien\n2027-07-19|2027-08-20|Sommerferien\n2027-10-11|2027-10-22|Herbstferien",
 			// Workshops: Datum|von|bis|Titel|Preis|Plätze|Ort|Link, eine Zeile je Workshop.
-			'workshops'          => "2027-01-09|12:00|15:00|ONIX Foil Repair Workshop|100|12|Spielbaracke, Zürich|https://pump.zuerich/foil-repair-workshop-zuerich-9-1-2027/|https://maps.app.goo.gl/T16tvRYZPU5q9TKo9\n2027-06-26|||Builder Workshop|300|12||",
+			'workshops'          => "2027-01-09|12:00|15:00|ONIX Foil Repair Workshop|100|12|Spielbaracke, Zürich|https://pump.zuerich/2026/11/23/foil-repair-workshop-zuerich-9-1-2027/|https://maps.app.goo.gl/T16tvRYZPU5q9TKo9\n2027-06-26|||Builder Workshop|300|12||",
 			// Privatlektion: auf Anfrage, wird im Backend bestätigt.
 			'privat_preis'       => 150,
 			'privat_weitere'     => 40,
